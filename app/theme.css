@@ -1,0 +1,76 @@
+/*
+ * Patchboard design tokens: the one place to rebrand.
+ *
+ * Every color is defined once with light-dark(light, dark). The active scheme
+ * follows the OS by default; the theme toggle pins it by setting
+ * data-theme="light" | "dark" on <html>.
+ *
+ * Status colors carry meaning everywhere in the UI and are always paired with
+ * an icon and text:  ok = healthy (green), warn = needs attention (amber),
+ * risk = security risk (red), neutral = unknown.
+ * All text/background pairs below meet WCAG AA (4.5:1) in both themes.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Brand (one accent color) */
+  --pb-accent: light-dark(#4f46e5, #a5b4fc);
+  --pb-accent-hover: light-dark(#4338ca, #c7d2fe);
+  --pb-accent-contrast: light-dark(#ffffff, #1e1b4b);
+  --pb-accent-soft: light-dark(#eef2ff, #1e1b4b);
+  --pb-accent-soft-fg: light-dark(#3730a3, #c7d2fe);
+
+  /* Surfaces and text */
+  --pb-bg: light-dark(#f6f7f9, #0d0f14);
+  --pb-surface: light-dark(#ffffff, #151821);
+  --pb-surface-muted: light-dark(#f1f3f6, #1b1f2b);
+  --pb-border: light-dark(#e2e5ea, #2a2f3d);
+  --pb-border-strong: light-dark(#c8cdd5, #3b4255);
+  --pb-fg: light-dark(#111827, #e8eaf0);
+  --pb-fg-muted: light-dark(#4b5563, #a6acba);
+  --pb-fg-subtle: light-dark(#5f6672, #8c93a4);
+  --pb-focus-ring: light-dark(#4f46e5, #a5b4fc);
+
+  /* Status: base (icons, text on surface), soft (badge background), strong (text on soft) */
+  --pb-ok: light-dark(#15803d, #4ade80);
+  --pb-ok-soft: light-dark(#dcfce7, #0f2a1a);
+  --pb-ok-strong: light-dark(#166534, #86efac);
+
+  --pb-warn: light-dark(#b45309, #fbbf24);
+  --pb-warn-soft: light-dark(#fef3c7, #33250a);
+  --pb-warn-strong: light-dark(#92400e, #fcd34d);
+
+  --pb-risk: light-dark(#b91c1c, #f87171);
+  --pb-risk-soft: light-dark(#fee2e2, #3a1212);
+  --pb-risk-strong: light-dark(#991b1b, #fca5a5);
+
+  --pb-neutral: light-dark(#4b5563, #a6acba);
+  --pb-neutral-soft: light-dark(#eef0f3, #1f2430);
+  --pb-neutral-strong: light-dark(#374151, #d1d5db);
+
+  /* Shape */
+  --pb-radius-sm: 6px;
+  --pb-radius: 10px;
+  --pb-radius-lg: 14px;
+
+  /* Spacing: base unit for Tailwind's spacing scale (p-4 = 4 × unit) */
+  --pb-space-unit: 0.25rem;
+
+  /* Typography: system font stack, no downloads */
+  --pb-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", sans-serif;
+  --pb-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Elevation */
+  --pb-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 0.06), rgb(0 0 0 / 0.4));
+  --pb-shadow-lg: 0 12px 32px light-dark(rgb(16 24 40 / 0.14), rgb(0 0 0 / 0.55));
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

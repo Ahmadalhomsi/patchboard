@@ -1,26 +1,156 @@
 @import "tailwindcss";
+@import "./theme.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/* Map design tokens (app/theme.css) to Tailwind utilities: bg-surface, text-fg-muted, rounded-card ... */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--pb-bg);
+  --color-surface: var(--pb-surface);
+  --color-surface-muted: var(--pb-surface-muted);
+  --color-border: var(--pb-border);
+  --color-border-strong: var(--pb-border-strong);
+  --color-fg: var(--pb-fg);
+  --color-fg-muted: var(--pb-fg-muted);
+  --color-fg-subtle: var(--pb-fg-subtle);
+
+  --color-accent: var(--pb-accent);
+  --color-accent-hover: var(--pb-accent-hover);
+  --color-accent-contrast: var(--pb-accent-contrast);
+  --color-accent-soft: var(--pb-accent-soft);
+  --color-accent-soft-fg: var(--pb-accent-soft-fg);
+
+  --color-ok: var(--pb-ok);
+  --color-ok-soft: var(--pb-ok-soft);
+  --color-ok-strong: var(--pb-ok-strong);
+  --color-warn: var(--pb-warn);
+  --color-warn-soft: var(--pb-warn-soft);
+  --color-warn-strong: var(--pb-warn-strong);
+  --color-risk: var(--pb-risk);
+  --color-risk-soft: var(--pb-risk-soft);
+  --color-risk-strong: var(--pb-risk-strong);
+  --color-neutral: var(--pb-neutral);
+  --color-neutral-soft: var(--pb-neutral-soft);
+  --color-neutral-strong: var(--pb-neutral-strong);
+
+  --radius-sm: var(--pb-radius-sm);
+  --radius-md: var(--pb-radius);
+  --radius-card: var(--pb-radius-lg);
+
+  --spacing: var(--pb-space-unit);
+
+  --font-sans: var(--pb-font-sans);
+  --font-mono: var(--pb-font-mono);
+
+  --shadow-card: var(--pb-shadow);
+  --shadow-overlay: var(--pb-shadow-lg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@layer base {
+  html {
+    background: var(--pb-bg);
+    color: var(--pb-fg);
+    font-family: var(--pb-font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  /* Visible focus for keyboard users, everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--pb-focus-ring);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--pb-accent-soft);
+    color: var(--pb-accent-soft-fg);
+  }
+
+  dialog::backdrop {
+    background: rgb(10 12 18 / 0.55);
+    backdrop-filter: blur(2px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .pb-card {
+    background: var(--pb-surface);
+    border: 1px solid var(--pb-border);
+    border-radius: var(--pb-radius-lg);
+    box-shadow: var(--pb-shadow);
+  }
+
+  .pb-link {
+    color: var(--pb-accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--pb-accent) 40%, transparent);
+    text-underline-offset: 3px;
+  }
+  .pb-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .pb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border-radius: var(--pb-radius);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+    cursor: pointer;
+  }
+  .pb-btn:disabled,
+  .pb-btn[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .pb-btn-primary {
+    background: var(--pb-accent);
+    color: var(--pb-accent-contrast);
+  }
+  .pb-btn-primary:not(:disabled):hover {
+    background: var(--pb-accent-hover);
+  }
+  .pb-btn-danger {
+    background: var(--pb-risk);
+    color: light-dark(#ffffff, #1a0606);
+  }
+  .pb-btn-secondary {
+    background: var(--pb-surface);
+    color: var(--pb-fg);
+    border: 1px solid var(--pb-border-strong);
+  }
+  .pb-btn-secondary:not(:disabled):hover {
+    background: var(--pb-surface-muted);
+  }
+  .pb-btn-ghost {
+    color: var(--pb-fg-muted);
+  }
+  .pb-btn-ghost:not(:disabled):hover {
+    background: var(--pb-surface-muted);
+    color: var(--pb-fg);
+  }
 }

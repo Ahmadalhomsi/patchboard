@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40" role="img" aria-label="Patchboard">
+  <g transform="scale(1.25)">
+    <rect width="32" height="32" rx="8" fill="#6366F1"/>
+    <rect x="6" y="6" width="9" height="9" rx="2.25" fill="#FFFFFF" fill-opacity="0.95"/>
+    <rect x="17" y="6" width="9" height="9" rx="2.25" fill="#FFFFFF" fill-opacity="0.55"/>
+    <rect x="6" y="17" width="9" height="9" rx="2.25" fill="#FFFFFF" fill-opacity="0.55"/>
+    <rect x="17" y="17" width="9" height="9" rx="2.25" fill="#16A34A"/>
+    <path d="M19.3 21.6 21 23.3 24 20" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="52" y="28.5" fill="#E8EAF0" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.4">Patchboard</text>
+</svg>
