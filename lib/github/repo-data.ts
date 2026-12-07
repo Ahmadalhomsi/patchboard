@@ -1,0 +1,317 @@
+import "server-only";
+import { cached } from "@/lib/cache";
+import { mapLimit } from "@/lib/concurrency";
+import { getSettings } from "@/lib/config";
+import { installationOctokit, listRepos, type InstallationOctokit, type RepoInfo } from "./app";
+import { toFriendlyError } from "./errors";
+import { computeHealth, isStale, normalizeSeverity, summarizeAlerts, summarizeCheckRuns } from "./health";
+import { mergeReadiness, type MergeReadiness } from "./merge-rules";
+import { classifyUpdatePr, detectBot, explainAlert, explainUpdate, type Explanation, type UpdateClassification } from "./risk";
+import type {
+  AlertsSummary,
+  CiSummary,
+  Health,
+  MergedUpdate,
+  SecurityAlert,
+  Severity,
+  UpdatePr,
+} from "./types";
+
+type Ctx = { octokit: InstallationOctokit; repo: RepoInfo };
+
+// ---------------------------------------------------------------------------
+// Individual fetchers. Each one turns failures into a value so one broken
+// call never takes down the whole board.
+// ---------------------------------------------------------------------------
+
+const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+export async function fetchAlerts({ octokit, repo }: Ctx): Promise<{ summary: AlertsSummary; alerts: SecurityAlert[] }> {
+  try {
+    const raw = await octokit.paginate("GET /repos/{owner}/{repo}/dependabot/alerts", {
+      owner: repo.owner,
+      repo: repo.name,
+      state: "open",
+      per_page: 100,
+    });
+    const alerts: SecurityAlert[] = raw.map((a) => {
+      const scope = a.dependency?.scope;
+      return {
+        number: a.number,
+        severity: normalizeSeverity(a.security_advisory?.severity ?? a.security_vulnerability?.severity),
+        scope: scope === "development" ? "development" : scope === "runtime" ? "runtime" : "unknown",
+        packageName: a.dependency?.package?.name ?? "unknown package",
+        ecosystem: a.dependency?.package?.ecosystem ?? "",
+        manifestPath: a.dependency?.manifest_path ?? "",
+        summary: a.security_advisory?.summary ?? "",
+        ghsaId: a.security_advisory?.ghsa_id ?? "",
+        cveId: a.security_advisory?.cve_id ?? null,
+        vulnerableRange: a.security_vulnerability?.vulnerable_version_range ?? null,
+        patchedVersion: a.security_vulnerability?.first_patched_version?.identifier ?? null,
+        htmlUrl: a.html_url,
+        createdAt: a.created_at,
+      };
+    });
+    alerts.sort(
+      (a, b) =>
+        SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+        Number(a.scope === "development") - Number(b.scope === "development"),
+    );
+    return { summary: summarizeAlerts(alerts), alerts };
+  } catch (err) {
+    const friendly = toFriendlyError(err);
+    if (friendly.kind === "alerts-disabled") return { summary: { state: "disabled" }, alerts: [] };
+    return { summary: { state: "error", message: friendly.message }, alerts: [] };
+  }
+}
+
+export async function fetchOpenUpdatePrs({ octokit, repo }: Ctx): Promise<UpdatePr[]> {
+  const pulls = await octokit.paginate("GET /repos/{owner}/{repo}/pulls", {
+    owner: repo.owner,
+    repo: repo.name,
+    state: "open",
+    per_page: 100,
+  });
+  const updates: UpdatePr[] = [];
+  for (const p of pulls) {
+    const author = p.user?.login ?? "";
+    const bot = detectBot(author, p.head.ref, p.head.repo?.full_name, repo.fullName);
+    if (!bot) continue;
+    updates.push({
+      number: p.number,
+      title: p.title,
+      htmlUrl: p.html_url,
+      bot,
+      author,
+      createdAt: p.created_at,
+      updatedAt: p.updated_at,
+      headSha: p.head.sha,
+      headRef: p.head.ref,
+      baseRef: p.base.ref,
+      labels: p.labels.map((l) => (typeof l === "string" ? l : (l.name ?? ""))).filter(Boolean),
+      draft: Boolean(p.draft),
+      body: (p.body ?? "").slice(0, 20_000),
+    });
+  }
+  return updates.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function fetchChecks({ octokit, repo }: Ctx, ref: string): Promise<CiSummary> {
+  try {
+    const { data } = await octokit.request("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
+      owner: repo.owner,
+      repo: repo.name,
+      ref,
+      per_page: 100,
+      filter: "latest",
+    });
+    return summarizeCheckRuns(
+      data.check_runs.map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion ?? null })),
+    );
+  } catch (err) {
+    const friendly = toFriendlyError(err);
+    // Empty repositories have no commits to check.
+    if (friendly.kind === "not-found" || friendly.kind === "validation") {
+      return { state: "none", total: 0, failing: 0, pending: 0, failingNames: [] };
+    }
+    return { state: "error", message: friendly.message };
+  }
+}
+
+export async function fetchLastMergedUpdate({ octokit, repo }: Ctx): Promise<MergedUpdate | null> {
+  const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls", {
+    owner: repo.owner,
+    repo: repo.name,
+    state: "closed",
+    sort: "updated",
+    direction: "desc",
+    per_page: 50,
+  });
+  let latest: MergedUpdate | null = null;
+  for (const p of data) {
+    if (!p.merged_at || !detectBot(p.user?.login ?? "", p.head.ref, p.head.repo?.full_name, repo.fullName)) continue;
+    if (!latest || p.merged_at > latest.mergedAt) {
+      latest = { number: p.number, title: p.title, htmlUrl: p.html_url, mergedAt: p.merged_at };
+    }
+  }
+  return latest;
+}
+
+/**
+ * Whether the default branch requires status checks before merging (classic
+ * branch protection or rulesets). null = couldn't tell.
+ */
+export async function fetchRequiredChecks({ octokit, repo }: Ctx): Promise<boolean | null> {
+  let classic: boolean | null = null;
+  let rules: boolean | null = null;
+  try {
+    const { data } = await octokit.request("GET /repos/{owner}/{repo}/branches/{branch}", {
+      owner: repo.owner,
+      repo: repo.name,
+      branch: repo.defaultBranch,
+    });
+    const rsc = data.protection?.required_status_checks;
+    classic = Boolean(
+      data.protected && rsc && ((rsc.contexts?.length ?? 0) > 0 || (rsc.checks?.length ?? 0) > 0),
+    );
+  } catch {
+    classic = null;
+  }
+  try {
+    const { data } = await octokit.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
+      owner: repo.owner,
+      repo: repo.name,
+      branch: repo.defaultBranch,
+      per_page: 100,
+    });
+    rules = data.some((r) => r.type === "required_status_checks");
+  } catch {
+    rules = null;
+  }
+  if (classic === true || rules === true) return true;
+  if (classic === false && rules === false) return false;
+  if (classic === null && rules === null) return null;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Overview (one row per repo)
+// ---------------------------------------------------------------------------
+
+export type RepoOverview = {
+  repo: RepoInfo;
+  alerts: AlertsSummary;
+  ci: CiSummary;
+  updates: { state: "ok"; open: number; stale: number; oldestCreatedAt: string | null } | { state: "error"; message: string };
+  lastMerged: MergedUpdate | null;
+  requiredChecks: boolean | null;
+  health: Health;
+};
+
+async function loadRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
+  const { stalePrDays } = getSettings();
+  const octokit = await installationOctokit(repo.installationId);
+  const ctx = { octokit, repo };
+  const now = new Date();
+
+  const [alerts, ci, updates, lastMerged, requiredChecks] = await Promise.all([
+    fetchAlerts(ctx),
+    fetchChecks(ctx, repo.defaultBranch),
+    fetchOpenUpdatePrs(ctx).then(
+      (prs) => ({
+        state: "ok" as const,
+        open: prs.length,
+        stale: prs.filter((p) => isStale(p, stalePrDays, now)).length,
+        oldestCreatedAt: prs[0]?.createdAt ?? null,
+      }),
+      (err) => ({ state: "error" as const, message: toFriendlyError(err).message }),
+    ),
+    fetchLastMergedUpdate(ctx).catch(() => null),
+    fetchRequiredChecks(ctx),
+  ]);
+
+  const health = computeHealth({
+    alerts: alerts.summary,
+    ci,
+    openUpdates: updates.state === "ok" ? updates.open : 0,
+    staleUpdates: updates.state === "ok" ? updates.stale : 0,
+    staleDays: stalePrDays,
+    dataErrors: updates.state === "error",
+  });
+
+  return { repo, alerts: alerts.summary, ci, updates, lastMerged, requiredChecks, health };
+}
+
+export function getRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
+  const { cacheTtlSeconds } = getSettings();
+  return cached(`gh:overview:${repo.fullName.toLowerCase()}`, cacheTtlSeconds, () => loadRepoOverview(repo));
+}
+
+export async function getOverview(): Promise<RepoOverview[]> {
+  const repos = await listRepos();
+  return mapLimit(repos, 4, (repo) =>
+    getRepoOverview(repo).catch(
+      (err): RepoOverview => {
+        const message = toFriendlyError(err).message;
+        return {
+          repo,
+          alerts: { state: "error", message },
+          ci: { state: "error", message },
+          updates: { state: "error", message },
+          lastMerged: null,
+          requiredChecks: null,
+          health: { level: "unknown", reason: message },
+        };
+      },
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Repo detail
+// ---------------------------------------------------------------------------
+
+export type AlertView = SecurityAlert & { explanation: ReturnType<typeof explainAlert> };
+
+export type UpdatePrView = UpdatePr & {
+  classification: UpdateClassification;
+  explanation: Explanation;
+  checks: CiSummary;
+  readiness: MergeReadiness;
+};
+
+export type RepoDetail = {
+  overview: RepoOverview;
+  alerts: AlertView[];
+  alertsSummary: AlertsSummary;
+  updatePrs: UpdatePrView[];
+  updatePrsError: string | null;
+};
+
+async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[]): Promise<UpdatePrView[]> {
+  return mapLimit(prs, 4, async (pr) => {
+    const classification = classifyUpdatePr(pr);
+    const [checks, mergeableState] = await Promise.all([
+      fetchChecks(ctx, pr.headSha),
+      ctx.octokit
+        .request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+          owner: ctx.repo.owner,
+          repo: ctx.repo.name,
+          pull_number: pr.number,
+        })
+        .then((r) => r.data.mergeable_state as string)
+        .catch(() => null),
+    ]);
+    return {
+      ...pr,
+      classification,
+      explanation: explainUpdate(classification),
+      checks,
+      readiness: mergeReadiness({ draft: pr.draft, checks, mergeableState }),
+    };
+  });
+}
+
+export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
+  const { cacheTtlSeconds } = getSettings();
+  return cached(`gh:detail:${repo.fullName.toLowerCase()}`, Math.min(cacheTtlSeconds, 60), async () => {
+    const octokit = await installationOctokit(repo.installationId);
+    const ctx = { octokit, repo };
+    const [overview, alertResult, prs] = await Promise.all([
+      getRepoOverview(repo),
+      fetchAlerts(ctx),
+      fetchOpenUpdatePrs(ctx).then(
+        (v) => ({ ok: true as const, prs: v }),
+        (err) => ({ ok: false as const, message: toFriendlyError(err).message }),
+      ),
+    ]);
+    const updatePrs = prs.ok ? await loadUpdatePrViews(ctx, prs.prs) : [];
+    return {
+      overview,
+      alerts: alertResult.alerts.map((a) => ({ ...a, explanation: explainAlert(a) })),
+      alertsSummary: alertResult.summary,
+      updatePrs,
+      updatePrsError: prs.ok ? null : prs.message,
+    };
+  });
+}

@@ -1,0 +1,294 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Callout } from "@/components/confirm-dialog";
+import { DeploymentsSection } from "@/components/deployments";
+import { ErrorPanel } from "@/components/empty-state";
+import { ArrowLeftIcon, ExternalLinkIcon, PullRequestIcon, ShieldAlertIcon } from "@/components/icons";
+import { MergeButton } from "@/components/merge-button";
+import { OnboardPanel } from "@/components/onboard-panel";
+import { RefreshButton } from "@/components/refresh-button";
+import { Badge, HealthBadge, SeverityBadge, StatusText } from "@/components/status";
+import { CiCell, LastMergedCell } from "@/components/repo-cells";
+import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
+import { relativeTime } from "@/lib/format";
+import { findRepo } from "@/lib/github/app";
+import { toFriendlyError } from "@/lib/github/errors";
+import { branchProtectionHelp } from "@/lib/github/onboarding-files";
+import { getRepoDetail, type AlertView, type RepoDetail, type UpdatePrView } from "@/lib/github/repo-data";
+import { logError } from "@/lib/log";
+import { requireUser } from "@/lib/session";
+import { repoRefSchema } from "@/lib/validation";
+
+export async function generateMetadata({ params }: PageProps<"/repos/[owner]/[repo]">): Promise<Metadata> {
+  const { owner, repo } = await params;
+  return { title: `${owner}/${repo}` };
+}
+
+export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[repo]">) {
+  await requireUser();
+  const parsed = repoRefSchema.safeParse(await params);
+  if (!parsed.success) notFound();
+
+  let detail: RepoDetail;
+  let coolify: CoolifyState;
+  try {
+    const repo = await findRepo(parsed.data.owner, parsed.data.repo);
+    if (!repo) notFound();
+    [detail, coolify] = await Promise.all([getRepoDetail(repo), getCoolifyState()]);
+  } catch (err) {
+    if (err && typeof err === "object" && "digest" in err) throw err; // let notFound() through
+    logError("repo detail", err);
+    return <ErrorPanel title="Couldn't load this repository" message={toFriendlyError(err).message} />;
+  }
+
+  const { overview } = detail;
+  const { repo } = overview;
+  const apps = appsForRepo(coolify, repo.fullName);
+
+  return (
+    <div className="space-y-10">
+      <div>
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg">
+          <ArrowLeftIcon size={16} />
+          All repositories
+        </Link>
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-bold tracking-tight">
+              <span className="text-fg-muted">{repo.owner}/</span>
+              {repo.name}
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <HealthBadge level={overview.health.level} />
+              <span className="text-sm text-fg-muted">{overview.health.reason}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a href={repo.htmlUrl} className="pb-btn pb-btn-secondary" rel="noreferrer">
+              <ExternalLinkIcon size={16} />
+              Open on GitHub
+            </a>
+            <RefreshButton />
+          </div>
+        </div>
+      </div>
+
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <Fact label={`CI on ${repo.defaultBranch}`}>
+          <CiCell ci={overview.ci} />
+        </Fact>
+        <Fact label="Required checks before merge">
+          {overview.requiredChecks === true ? (
+            <StatusText state="ok">On</StatusText>
+          ) : overview.requiredChecks === false ? (
+            <StatusText state="warn">Off: automerge isn&apos;t protected</StatusText>
+          ) : (
+            <StatusText state="unknown">Couldn&apos;t check</StatusText>
+          )}
+        </Fact>
+        <Fact label="Last update merged">
+          <LastMergedCell lastMerged={overview.lastMerged} />
+        </Fact>
+      </dl>
+
+      {overview.requiredChecks === false ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
+
+      <AlertsSection detail={detail} />
+      <UpdatesSection detail={detail} apps={apps} />
+      <DeploymentsSection state={coolify} apps={apps} />
+      <OnboardPanel owner={repo.owner} repo={repo.name} defaultBranch={repo.defaultBranch} />
+    </div>
+  );
+}
+
+function ProtectionCallout({ htmlUrl, branch }: { htmlUrl: string; branch: string }) {
+  const help = branchProtectionHelp(htmlUrl, branch);
+  return (
+    <Callout tone="warn" icon={<ShieldAlertIcon size={18} />}>
+      <p className="font-semibold">{branch} doesn&apos;t require checks to pass before merging.</p>
+      <p className="mt-1">
+        Anyone (or any bot with automerge) can merge a change that breaks the build. Turn on required status checks so
+        automerge only happens when CI passes.
+      </p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5">
+        {help.steps.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+      <a href={help.url} className="mt-2 inline-flex items-center gap-1 font-semibold underline" rel="noreferrer">
+        Open branch settings <ExternalLinkIcon size={12} />
+      </a>
+    </Callout>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="pb-card p-4">
+      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
+      <dd className="mt-1.5">{children}</dd>
+    </div>
+  );
+}
+
+function SectionHeading({ title, count, children }: { title: string; count?: number; children?: React.ReactNode }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <h2 className="text-lg font-semibold tracking-tight">
+        {title}
+        {count !== undefined ? <span className="ml-2 text-fg-subtle tabular-nums">{count}</span> : null}
+      </h2>
+      {children}
+    </div>
+  );
+}
+
+function AlertsSection({ detail }: { detail: RepoDetail }) {
+  const { alertsSummary, alerts, overview } = detail;
+  const settingsUrl = `${overview.repo.htmlUrl}/settings/security_analysis`;
+  return (
+    <section aria-label="Security alerts">
+      <SectionHeading title="Security alerts" count={alertsSummary.state === "ok" ? alerts.length : undefined} />
+      {alertsSummary.state === "disabled" ? (
+        <div className="pb-card p-5">
+          <StatusText state="warn">Dependabot alerts are turned off for this repository.</StatusText>
+          <p className="mt-2 text-sm text-fg-muted">
+            Without them, nobody tells you when a dependency has a known vulnerability. Turning them on is free and
+            doesn&apos;t change your code.{" "}
+            <a href={settingsUrl} className="pb-link" rel="noreferrer">
+              Turn on Dependabot alerts
+            </a>
+          </p>
+        </div>
+      ) : alertsSummary.state === "error" ? (
+        <div className="pb-card p-5">
+          <StatusText state="unknown">{alertsSummary.message}</StatusText>
+        </div>
+      ) : alerts.length === 0 ? (
+        <div className="pb-card p-5">
+          <StatusText state="ok">No open security alerts. Nice.</StatusText>
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {alerts.map((a) => (
+            <AlertItem key={a.number} alert={a} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AlertItem({ alert }: { alert: AlertView }) {
+  const e = alert.explanation;
+  return (
+    <li className="pb-card p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <SeverityBadge severity={alert.severity} />
+        <Badge tone={e.tone}>{e.headline}</Badge>
+        <span className="ml-auto text-xs text-fg-subtle">opened {relativeTime(alert.createdAt)}</span>
+      </div>
+      <h3 className="mt-3 font-semibold">
+        <code className="font-mono text-[0.95em]">{alert.packageName}</code>
+        <span className="font-normal text-fg-muted">: {alert.summary || alert.ghsaId}</span>
+      </h3>
+      <p className="mt-2 text-sm text-fg-muted">{e.detail}</p>
+      <p className="mt-1.5 text-sm text-fg">{e.fix}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-subtle">
+        <span>{alert.ecosystem}</span>
+        {alert.manifestPath ? <span className="font-mono">{alert.manifestPath}</span> : null}
+        {alert.vulnerableRange ? <span>affected: {alert.vulnerableRange}</span> : null}
+        <span>{alert.cveId ?? alert.ghsaId}</span>
+        <a href={alert.htmlUrl} className="pb-link ml-auto inline-flex items-center gap-1" rel="noreferrer">
+          View on GitHub <ExternalLinkIcon size={12} />
+        </a>
+      </div>
+    </li>
+  );
+}
+
+function UpdatesSection({ detail, apps }: { detail: RepoDetail; apps: CoolifyApp[] }) {
+  const { updatePrs, updatePrsError, overview } = detail;
+  return (
+    <section aria-label="Update pull requests">
+      <SectionHeading title="Update pull requests" count={updatePrsError ? undefined : updatePrs.length} />
+      {updatePrsError ? (
+        <div className="pb-card p-5">
+          <StatusText state="unknown">{updatePrsError}</StatusText>
+        </div>
+      ) : updatePrs.length === 0 ? (
+        <div className="pb-card p-5">
+          <StatusText state="ok">No open Renovate or Dependabot PRs.</StatusText>
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {updatePrs.map((pr) => (
+            <UpdateItem
+              key={pr.number}
+              pr={pr}
+              owner={overview.repo.owner}
+              repo={overview.repo.name}
+              deployNote={deployNoteFor(apps, pr.baseRef)}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function UpdateItem({
+  pr,
+  owner,
+  repo,
+  deployNote,
+}: {
+  pr: UpdatePrView;
+  owner: string;
+  repo: string;
+  deployNote: string | null;
+}) {
+  const e = pr.explanation;
+  return (
+    <li className="pb-card p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={e.tone}>{e.headline}</Badge>
+        {pr.classification.updateType !== "unknown" ? (
+          <span className="rounded-full border border-border px-2 py-0.5 text-xs font-medium text-fg-muted">
+            {pr.classification.updateType}
+          </span>
+        ) : null}
+        <span className="ml-auto text-xs text-fg-subtle">
+          {pr.bot === "renovate" ? "Renovate" : "Dependabot"} · opened {relativeTime(pr.createdAt)}
+        </span>
+      </div>
+      <h3 className="mt-3 flex items-start gap-2 font-semibold">
+        <PullRequestIcon size={18} className="mt-0.5 shrink-0 text-fg-subtle" />
+        <a href={pr.htmlUrl} className="hover:text-accent hover:underline" rel="noreferrer">
+          {pr.title} <span className="font-normal text-fg-subtle">#{pr.number}</span>
+        </a>
+      </h3>
+      <p className="mt-2 text-sm text-fg-muted">{e.detail}</p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <CiCell ci={pr.checks} />
+          <span className="text-sm text-fg-muted">{pr.readiness.reason}</span>
+        </div>
+        <MergeButton
+          owner={owner}
+          repo={repo}
+          number={pr.number}
+          headSha={pr.headSha}
+          title={pr.title}
+          baseRef={pr.baseRef}
+          canMerge={pr.readiness.canMerge}
+          reason={pr.readiness.reason}
+          riskHeadline={e.headline}
+          riskTone={e.tone}
+          deployNote={deployNote}
+        />
+      </div>
+    </li>
+  );
+}
