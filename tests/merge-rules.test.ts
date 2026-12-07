@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conflictHelp, mergeReadiness } from "@/lib/github/merge-rules";
+import { mergeReadiness, stuckHelp, tickRenovateRebase } from "@/lib/github/merge-rules";
 import type { CiSummary } from "@/lib/github/types";
 
 const passing: CiSummary = { state: "passing", total: 3, failing: 0, pending: 0, failingNames: [] };
@@ -36,16 +36,25 @@ describe("mergeReadiness", () => {
   });
 });
 
-describe("conflicts", () => {
-  it("flags conflicted PRs", () => {
-    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "dirty" }).conflicted).toBe(true);
-    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "clean" }).conflicted).toBeUndefined();
+describe("stuck PRs", () => {
+  it("flags conflicted and behind PRs", () => {
+    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "dirty" }).stuck).toBe("conflicts");
+    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "behind" }).stuck).toBe("behind");
+    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "clean" }).stuck).toBeUndefined();
   });
 
-  it("tells you to ask Dependabot, and why when it gave up", () => {
-    expect(conflictHelp("dependabot", 95)).toMatchObject({ command: "@dependabot rebase" });
-    expect(conflictHelp("dependabot", 95).text).toContain("30 days");
-    expect(conflictHelp("dependabot", 3).text).not.toContain("30 days");
-    expect(conflictHelp("renovate", 95).command).toBeNull();
+  it("explains that Dependabot gave up on old PRs", () => {
+    expect(stuckHelp("dependabot", 95, "conflicts")).toContain("30 days");
+    expect(stuckHelp("dependabot", 3, "conflicts")).not.toContain("30 days");
+    expect(stuckHelp("renovate", 95, "behind")).toContain("Renovate");
+  });
+
+  it("ticks Renovate's rebase box once", () => {
+    const body = "Some text\n\n---\n\n - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box\n";
+    const ticked = tickRenovateRebase(body);
+    expect(ticked).toContain("- [x] <!-- rebase-check -->");
+    expect(tickRenovateRebase(ticked as string)).toBe("already");
+    expect(tickRenovateRebase("no box here")).toBeNull();
+    expect(tickRenovateRebase(null)).toBeNull();
   });
 });

@@ -146,6 +146,20 @@ export async function getGithubConfig(): Promise<GithubConfig> {
   return configStore.__patchboardGithubConfig;
 }
 
+/**
+ * Optional personal access token of a GitHub user with write access. Used only
+ * to post "@dependabot rebase/recreate" comments: Dependabot ignores commands
+ * from Apps, so these have to come from a person.
+ */
+export function getGithubUserToken(): string | undefined {
+  return env("GITHUB_USER_TOKEN");
+}
+
+/** GitHub's API URL (GITHUB_API_URL for Enterprise Server, otherwise undefined = github.com). */
+export function getGithubApiUrl(): string | undefined {
+  return githubApiSettings().apiUrl;
+}
+
 export type CoolifyConfig =
   | { enabled: true; url: string; token: string }
   | { enabled: false; problem?: string };
@@ -242,6 +256,14 @@ export async function getConfigChecks(): Promise<ConfigCheck[]> {
       label: "Limit to accounts/orgs",
       state: has("GITHUB_ALLOWED_OWNERS") ? "ok" : "optional",
       hint: "Optional. Only show installations owned by these GitHub accounts.",
+    },
+    {
+      name: "GITHUB_USER_TOKEN",
+      label: "Dependabot buttons (optional)",
+      state: has("GITHUB_USER_TOKEN") ? "ok" : "optional",
+      hint: has("GITHUB_USER_TOKEN")
+        ? "Rebase and Recreate buttons post Dependabot commands as the token's owner."
+        : "Optional. A fine-grained token (Pull requests: read and write) turns on one-click Rebase and Recreate for Dependabot PRs.",
     },
     {
       name: "COOLIFY_API_URL / COOLIFY_API_TOKEN",

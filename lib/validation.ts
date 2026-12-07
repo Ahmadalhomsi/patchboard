@@ -17,5 +17,10 @@ export const mergeInputSchema = repoRefSchema.extend({
   headSha: z.string().regex(/^[0-9a-f]{40}$/, "Invalid commit SHA."),
 });
 
+export const botCommandInputSchema = repoRefSchema.extend({
+  number: z.number().int().positive().max(10_000_000),
+  command: z.enum(["rebase", "recreate"]),
+});
+
 export type RepoRefInput = z.infer<typeof repoRefSchema>;
 export type MergeInput = z.infer<typeof mergeInputSchema>;

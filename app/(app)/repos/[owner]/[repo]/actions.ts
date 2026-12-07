@@ -2,13 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { findRepo } from "@/lib/github/app";
+import { askBot } from "@/lib/github/bot-commands";
 import { toFriendlyError } from "@/lib/github/errors";
 import { mergeUpdatePr } from "@/lib/github/merge";
 import { executeOnboarding, previewOnboarding, type OnboardingPreview } from "@/lib/github/onboarding";
 import { logError } from "@/lib/log";
 import { readLimiter } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
-import { mergeInputSchema, repoRefSchema } from "@/lib/validation";
+import { botCommandInputSchema, mergeInputSchema, repoRefSchema } from "@/lib/validation";
 import { runWriteAction, UserFacingError, type ActionResult } from "@/lib/write-action";
 
 async function repoOrThrow(owner: string, name: string) {
@@ -29,6 +30,25 @@ export async function mergePrAction(input: unknown): Promise<ActionResult<{ mess
       revalidatePath(`/repos/${repo.owner}/${repo.name}`);
       revalidatePath("/");
       return { data: { message: result.message }, detail: `${result.message} “${result.title}”` };
+    },
+  });
+}
+
+/** Asks Renovate or Dependabot to rebase or recreate one of its PRs. */
+export async function askBotAction(input: unknown): Promise<ActionResult<{ message: string }>> {
+  return runWriteAction({
+    action: "pr.bot-command",
+    schema: botCommandInputSchema,
+    input,
+    describe: (i) => ({ repo: `${i.owner}/${i.repo}`, target: `PR #${i.number}` }),
+    run: async (i) => {
+      const repo = await repoOrThrow(i.owner, i.repo);
+      const result = await askBot(repo, i.number, i.command);
+      revalidatePath(`/repos/${repo.owner}/${repo.name}`);
+      return {
+        data: { message: result.message },
+        detail: `Asked ${result.bot === "renovate" ? "Renovate" : "Dependabot"} to ${i.command} “${result.title}”`,
+      };
     },
   });
 }

@@ -3,8 +3,8 @@ import type { CiSummary, UpdateBot } from "./types";
 export type MergeReadiness = {
   canMerge: boolean;
   reason: string;
-  /** Set when the PR has merge conflicts: the bot has to rebuild it. */
-  conflicted?: boolean;
+  /** Set when the bot has to rebuild the PR before it can merge. */
+  stuck?: "conflicts" | "behind";
 };
 
 /**
@@ -43,12 +43,13 @@ export function mergeReadiness(input: {
       return {
         canMerge: false,
         reason: "This PR has merge conflicts, so it can't be merged as it is.",
-        conflicted: true,
+        stuck: "conflicts",
       };
     case "behind":
       return {
         canMerge: false,
-        reason: "The PR is behind the default branch. Update the branch on GitHub, then wait for checks.",
+        reason: "The PR is behind its base branch, so it has to be rebuilt first.",
+        stuck: "behind",
       };
     case "blocked":
       return {
@@ -70,24 +71,36 @@ export function mergeReadiness(input: {
 /** Dependabot stops rebasing its PRs once they are this old. */
 export const DEPENDABOT_REBASE_DAYS = 30;
 
-export type ConflictHelp = { text: string; command: string | null };
+/** What each bot can be asked to do from Patchboard. */
+export type BotCommand = "rebase" | "recreate";
+export const BOT_COMMANDS: Record<UpdateBot, BotCommand[]> = {
+  dependabot: ["rebase", "recreate"],
+  renovate: ["rebase"],
+  other: [],
+};
 
-/** What to do about a conflicted update PR, depending on the bot and its age. */
-export function conflictHelp(bot: UpdateBot, ageDays: number): ConflictHelp {
+/** What asking the bot does for a stuck PR. The reason line above it already says why it's stuck. */
+export function stuckHelp(bot: UpdateBot, ageDays: number, stuck: "conflicts" | "behind"): string {
   if (bot === "dependabot") {
-    return {
-      text:
-        ageDays > DEPENDABOT_REBASE_DAYS
-          ? `Dependabot stops fixing conflicts on PRs older than ${DEPENDABOT_REBASE_DAYS} days. Post this comment on the PR and it rebuilds it in a few minutes, then Merge here:`
-          : "Dependabot usually fixes this by itself. To do it now, post this comment on the PR, then Merge here:",
-      command: "@dependabot rebase",
-    };
+    return ageDays > DEPENDABOT_REBASE_DAYS && stuck === "conflicts"
+      ? `Dependabot stops fixing PRs older than ${DEPENDABOT_REBASE_DAYS} days by itself. Ask it to rebase: it rebuilds the PR in a few minutes and checks run again.`
+      : "Dependabot usually fixes this by itself. Ask it to rebase to do it now.";
   }
-  if (bot === "renovate") {
-    return {
-      text: "Renovate rebuilds conflicted PRs on its next run. To do it now, tick the “rebase/retry” checkbox at the bottom of the PR description.",
-      command: null,
-    };
-  }
-  return { text: "Resolve the conflicts on GitHub, then Merge here.", command: null };
+  if (bot === "renovate") return "Renovate fixes this on its next run. Ask it to rebase to do it now.";
+  return "Fix it on GitHub, then Merge here.";
+}
+
+const RENOVATE_UNCHECKED = "- [ ] <!-- rebase-check -->";
+const RENOVATE_CHECKED = "- [x] <!-- rebase-check -->";
+
+/**
+ * Renovate rebases a PR when the "rebase/retry" box in its description is
+ * ticked. Returns the new body, "already" if it is ticked, or null if the PR
+ * has no such box.
+ */
+export function tickRenovateRebase(body: string | null | undefined): string | "already" | null {
+  if (!body) return null;
+  if (body.includes(RENOVATE_CHECKED)) return "already";
+  if (!body.includes(RENOVATE_UNCHECKED)) return null;
+  return body.replace(RENOVATE_UNCHECKED, RENOVATE_CHECKED);
 }

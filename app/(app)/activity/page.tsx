@@ -14,6 +14,7 @@ const PAGE_SIZE = 50;
 const ACTION_LABELS: Record<string, string> = {
   "auth.signin": "Sign-in",
   "pr.merge": "Merge update PR",
+  "pr.bot-command": "Ask bot to rebuild PR",
   "repo.onboard": "Onboard repository",
   "github.connect": "Connect GitHub",
   "github.disconnect": "Disconnect GitHub",

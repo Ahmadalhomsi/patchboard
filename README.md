@@ -234,6 +234,7 @@ Everything is configured with environment variables. [`.env.example`](.env.examp
 | `GITHUB_APP_PRIVATE_KEY` | no | | Only for manual setup. App private key: PEM (with `\n`) or base64 of the `.pem` file. |
 | `GITHUB_ALLOWED_OWNERS` | no | all | Only show installations owned by these GitHub accounts/orgs. |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub Enterprise Server API URL, e.g. `https://github.example.com/api/v3`. |
+| `GITHUB_USER_TOKEN` | no | | Fine-grained token from your GitHub account (*Pull requests: Read and write*). Enables one-click *Ask Dependabot to rebase* / *Recreate*: Dependabot ignores commands from Apps, so Patchboard posts them as you. |
 | `COOLIFY_API_URL` | no | | Coolify base URL. Enables the deployments integration with the token below. |
 | `COOLIFY_API_TOKEN` | no | | Coolify API token (read access is enough). |
 | `CACHE_TTL_SECONDS` | no | `300` | How long GitHub data is cached. |
@@ -294,6 +295,16 @@ edit your code. Instead:
 3. The alert closes by itself when the fix reaches the default branch.
 
 The repo page shows these steps above the alert list, with how many alerts have a fix available.
+
+**An update PR says it has conflicts or is behind. What now?**
+The bot has to rebuild it. On the repo page, under that PR, press **Ask Dependabot to rebase** (or **Ask Renovate
+to rebase**); after a few minutes press Refresh, and Merge turns on once checks pass. Dependabot stops rebasing PRs
+that have been open more than 30 days, so old PRs need this. If a rebase doesn't help, **Recreate** rebuilds the
+PR from scratch.
+Renovate works out of the box. Dependabot only takes commands from people, not from GitHub Apps, so for its
+buttons set `GITHUB_USER_TOKEN`: on GitHub, **Settings → Developer settings → Fine-grained tokens → Generate**,
+pick your repositories (or all), give it **Pull requests: Read and write**, and paste it into Coolify. Without it,
+Patchboard shows the command to copy and post on the PR yourself.
 
 **What does the "Checks" column mean?**
 The result of GitHub Actions (or other CI) on the latest commit of each repository's default branch: do the

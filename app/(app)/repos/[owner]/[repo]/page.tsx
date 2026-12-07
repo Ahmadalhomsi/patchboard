@@ -10,11 +10,11 @@ import { OnboardPanel } from "@/components/onboard-panel";
 import { RefreshButton } from "@/components/refresh-button";
 import { Badge, HealthBadge, SeverityBadge, StatusText } from "@/components/status";
 import { CiCell, LastMergedCell } from "@/components/repo-cells";
-import { CopyCommand } from "@/components/copy-command";
+import { BotRebase } from "@/components/bot-rebase";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
 import { daysSince, relativeTime } from "@/lib/format";
-import { conflictHelp } from "@/lib/github/merge-rules";
-import { getGithubWebUrl } from "@/lib/config";
+import { stuckHelp } from "@/lib/github/merge-rules";
+import { getGithubUserToken, getGithubWebUrl } from "@/lib/config";
 import { findRepo } from "@/lib/github/app";
 import { toFriendlyError } from "@/lib/github/errors";
 import { branchProtectionHelp } from "@/lib/github/onboarding-files";
@@ -366,22 +366,18 @@ function UpdateItem({
           deployNote={deployNote}
         />
       </div>
-      {pr.readiness.conflicted ? <ConflictHelp pr={pr} /> : null}
+      {pr.readiness.stuck && pr.bot !== "other" ? (
+        <BotRebase
+          owner={owner}
+          repo={repo}
+          number={pr.number}
+          htmlUrl={pr.htmlUrl}
+          bot={pr.bot}
+          help={stuckHelp(pr.bot, daysSince(pr.createdAt), pr.readiness.stuck)}
+          oneClick={pr.bot === "renovate" || Boolean(getGithubUserToken())}
+        />
+      ) : null}
     </li>
   );
 }
 
-function ConflictHelp({ pr }: { pr: UpdatePrView }) {
-  const help = conflictHelp(pr.bot, daysSince(pr.createdAt));
-  return (
-    <div className="mt-3 rounded-md bg-surface-muted p-3 text-sm">
-      <p className="text-fg-muted">{help.text}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        {help.command ? <CopyCommand command={help.command} /> : null}
-        <a href={pr.htmlUrl} className="pb-link inline-flex items-center gap-1" rel="noreferrer">
-          Open PR #{pr.number} on GitHub <ExternalLinkIcon size={12} />
-        </a>
-      </div>
-    </div>
-  );
-}

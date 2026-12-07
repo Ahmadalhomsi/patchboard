@@ -105,8 +105,16 @@ const state = {
   },
   api: {
     repo: repo("api"),
-    alerts: [],
+    alerts: [alert(5, "axios", "high", "runtime", "Server-side request forgery via absolute URLs", "1.7.4", 90)],
     pulls: [
+      // Old grouped security update with conflicts: Dependabot no longer rebases it by itself.
+      pr(2, "Bump the npm_and_yarn group across 1 directory with 3 updates", {
+        author: "dependabot[bot]",
+        ref: "dependabot/npm_and_yarn/npm_and_yarn-1a2b3c",
+        days: 95,
+        mergeableState: "dirty",
+        body: "Bumps the npm_and_yarn group with 3 updates in the / directory: [axios](https://github.com/axios/axios), [braces](https://github.com/micromatch/braces) and [cookie](https://github.com/jshttp/cookie).\n\nUpdates `axios` from 1.6.0 to 1.7.4\n\nUpdates `braces` from 3.0.2 to 3.0.3\n\nUpdates `cookie` from 0.6.0 to 0.7.0\n",
+      }),
       pr(17, "Bump fastify from 5.4.0 to 5.5.0", { author: "dependabot[bot]", ref: "dependabot/npm_and_yarn/fastify-5.5.0", days: 4, checks: "failure", mergeableState: "unstable" }),
       pr(15, "chore(deps-dev): bump vitest from 4.1.0 to 4.1.2", { author: "dependabot[bot]", ref: "dependabot/npm_and_yarn/vitest-4.1.2", days: 19 }),
     ],
@@ -119,7 +127,14 @@ const state = {
   docs: {
     repo: repo("docs", { private: false }),
     alerts: [],
-    pulls: [pr(88, "Lock file maintenance", { days: 1, body: "🔧 This Pull Request updates lock files to use the latest dependency versions." })],
+    pulls: [
+      pr(88, "Lock file maintenance", { days: 1, body: "🔧 This Pull Request updates lock files to use the latest dependency versions." }),
+      pr(86, "Update dependency astro to v5.13.2", {
+        days: 6,
+        mergeableState: "dirty",
+        body: `${renovateTable("astro", "dependencies", "patch", "5.13.1", "5.13.2")}\n\n---\n\n - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box\n`,
+      }),
+    ],
     branchChecks: "success",
     protected: true,
     files: ["package.json", "pnpm-lock.yaml", "renovate.json", ".github"],
@@ -316,6 +331,23 @@ const server = http.createServer(async (req, res) => {
     created.head.repo.full_name = s.repo.full_name;
     s.pulls.push(created);
     return json(res, 201, created);
+  }
+  if ((q = rest.match(/^\/pulls\/(\d+)$/)) && req.method === "PATCH") {
+    const found = s.pulls.find((x) => x.number === Number(q[1]));
+    if (!found) return json(res, 404, { message: "Not Found" });
+    const b = await body(req);
+    if (typeof b.body === "string") found.body = b.body;
+    return json(res, 200, found);
+  }
+  // Dependabot commands: like GitHub, only a person's token counts (MOCK_USER_TOKEN), not the App's.
+  if ((q = rest.match(/^\/issues\/(\d+)\/comments$/)) && req.method === "POST") {
+    const auth = req.headers.authorization ?? "";
+    if (!auth.includes(process.env.MOCK_USER_TOKEN ?? "mock-user-token")) {
+      return json(res, 403, { message: "Resource not accessible by personal access token" });
+    }
+    const b = await body(req);
+    console.log(`comment on acme/${r[1]}#${q[1]}: ${b.body}`);
+    return json(res, 201, { id: Date.now(), body: b.body });
   }
   if ((q = rest.match(/^\/pulls\/(\d+)$/))) {
     const found = s.pulls.find((x) => x.number === Number(q[1]));
