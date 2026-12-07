@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to Patchboard are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-07
+
+### Added
+
+- **Board:** one table of all repositories with open Dependabot alerts by severity, open Renovate/Dependabot PRs,
+  default-branch CI status, last merged update, and a health badge (healthy / needs attention / security risk)
+  with a one-line reason.
+- **Repo pages:** every alert and update PR explained in plain language, including whether it runs in production.
+- **Merge:** merge an update PR when all checks pass and GitHub reports it cleanly mergeable, after a confirmation
+  that warns about production deploys. Merges are pinned to the reviewed commit.
+- **Onboard repo:** opens a pull request adding `renovate.json`, a pnpm CI workflow and the `packageManager`
+  field, then shows how to protect the default branch.
+- **Coolify (optional):** latest deployment status per app, with links to logs. Read-only.
+- **Activity log:** every sign-in and write action with who, what, repo, when and result.
+- **Setup page:** checks configuration, database, GitHub App permissions and Coolify connectivity.
+- Google sign-in with an email allowlist; GitHub App authentication; rate limiting; nonce-based CSP and
+  security headers.
+- Light and dark themes from a single set of design tokens, with WCAG AA contrast checked by tests.
+- Docker image (standalone, non-root, health check, automatic migrations), `docker-compose.yml`, Coolify guide.
+- `GITHUB_API_URL` for GitHub Enterprise Server.
+- Mock GitHub/Coolify API (`scripts/mock-api.mjs`) for development and demos.
+
+[Unreleased]: https://github.com/Ahmadalhomsi/patchboard/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Ahmadalhomsi/patchboard/releases/tag/v0.1.0

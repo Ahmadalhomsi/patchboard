@@ -1,36 +1,287 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Getting Started
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/brand/logo-wordmark-dark.svg">
+  <img src="public/brand/logo-wordmark.svg" alt="Patchboard" width="300">
+</picture>
 
-First, run the development server:
+### Keep every repo patched, from one board.
+
+A self-hosted dashboard for dependency updates and security fixes across all your GitHub repositories,
+built for developers who aren't DevOps experts.
+
+[![CI](https://github.com/Ahmadalhomsi/patchboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmadalhomsi/patchboard/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5.svg)](LICENSE)
+[![Renovate](https://img.shields.io/badge/renovate-enabled-16a34a.svg?logo=renovatebot)](renovate.json)
+[![Self-hosted](https://img.shields.io/badge/self--hosted-Docker%20%7C%20Coolify-111827.svg)](#quick-start)
+
+</div>
+
+<p align="center">
+  <img src="docs/screenshots/board-light.png" alt="The Patchboard board in light mode: six repositories sorted by health, with security alerts, update PRs, CI status and deployments" width="49%">
+  <img src="docs/screenshots/board-dark.png" alt="The same board in dark mode" width="49%">
+</p>
+
+## Why
+
+You have a dozen repos. Each one has Dependabot alerts, Renovate or Dependabot PRs, CI that's sometimes red,
+and an app that auto-deploys from `main`. Patchboard puts all of that on one board, explains every item in
+plain language ("build-time tool, low risk" vs "runs in production, fix soon"), and lets you act safely, with a
+confirmation that tells you exactly what will happen first.
+
+## Features
+
+**Overview (read-only)**
+- One table for every repo: open security alerts by severity, open Renovate/Dependabot PRs, CI status of the
+  default branch, the last merged update, and a **health badge** (green / amber / red) with a one-line reason.
+- Repo pages that explain each alert and update PR: how risky it is, whether it ships to production, and how to fix it.
+- Colors always come with an icon and text. Green = healthy, amber = needs attention, red = security risk.
+
+**Safe actions**
+- **Merge** an update PR, enabled only when every check passed and GitHub reports the PR as cleanly mergeable.
+  The confirmation warns that merging may deploy to production (and names the Coolify app, if any).
+  Patchboard merges the exact commit you reviewed; if the PR changed, it refuses.
+- **Onboard repo** opens a pull request (never a push to your default branch) that adds:
+  1. `renovate.json`: minor and patch updates grouped and automerged once checks pass, majors never automerged,
+     weekly lockfile maintenance, vulnerability fixes labeled `security`;
+  2. a GitHub Actions CI workflow: `pnpm install --frozen-lockfile`, type-check, build;
+  3. the `packageManager` field, if missing.
+
+  It then shows which branch-protection setting to turn on, with a direct link.
+
+**Coolify (optional, read-only)**
+- Each app's latest deployment status, with a link to its logs. Patchboard never triggers a deployment.
+
+**Built to be trusted**
+- Google sign-in with an email allowlist. Everyone else is rejected.
+- GitHub access through your own **GitHub App** with minimal permissions, not a personal token.
+- Every write action re-checks your session, validates input, is rate-limited, and is written to an **Activity**
+  log (who, what, repo, when, result) *before* it runs.
+- Strict per-request Content-Security-Policy, secure cookies, CSRF protection, security headers.
+- Secrets stay on the server. They're never sent to the browser or written to logs.
+
+<p align="center">
+  <img src="docs/screenshots/merge-dialog-light.png" alt="Merge confirmation dialog warning that merging may deploy to production" width="49%">
+  <img src="docs/screenshots/onboard-dialog-dark.png" alt="Onboarding dialog listing the files the pull request will add" width="49%">
+</p>
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Deploy on Coolify](#deploy-on-coolify)
+- [GitHub App setup](#github-app-setup)
+- [Google OAuth setup](#google-oauth-setup)
+- [Configuration](#configuration)
+- [Local development](#local-development)
+- [FAQ](#faq)
+- [Roadmap](#roadmap)
+
+## Quick start
+
+Requirements: Docker with Compose, a [GitHub App](#github-app-setup) and a [Google OAuth client](#google-oauth-setup).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/Ahmadalhomsi/patchboard.git
+cd patchboard
+cp .env.example .env        # fill in the [required] values
+docker compose up -d --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000> and sign in with an email listed in `ALLOWED_EMAILS`.
+Database migrations run automatically when the container starts.
+Not sure something is set up right? Open the **Setup** page: it checks every setting and every GitHub App permission.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy on Coolify
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Patchboard deploys from this Git repository with only environment variables to set.
 
-## Learn More
+1. **Create the database.** In your Coolify project: **+ New → Database → PostgreSQL**. Start it and copy its
+   **Postgres URL (internal)**.
+2. **Create the app.** **+ New → Application**, pick this repository (public repo, your fork, or via Coolify's
+   GitHub App), branch `main`.
+3. **Build settings.** Build pack: **Dockerfile**. Ports exposes: **3000**.
+4. **Domain.** Set your domain, e.g. `https://patchboard.example.com`. Coolify handles HTTPS.
+5. **Environment variables.** Add these (see [Configuration](#configuration) for all options):
 
-To learn more about Next.js, take a look at the following resources:
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | the internal Postgres URL from step 1 |
+   | `AUTH_SECRET` | output of `openssl rand -base64 32` |
+   | `AUTH_URL` | `https://patchboard.example.com` |
+   | `AUTH_TRUST_HOST` | `true` |
+   | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | from [Google OAuth setup](#google-oauth-setup) |
+   | `ALLOWED_EMAILS` | `you@example.com` |
+   | `GITHUB_APP_ID` | from [GitHub App setup](#github-app-setup) |
+   | `GITHUB_APP_PRIVATE_KEY` | the `.pem` file, base64-encoded on one line |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+   No build-time variables are needed; everything is read at runtime.
+6. **Health check.** The image has a built-in `HEALTHCHECK` on `/api/health`. If you configure Coolify's own
+   health check, use path `/api/health`, port `3000`.
+7. **Deploy.** The container applies database migrations, then starts. Watch the logs for
+   `All migrations have been successfully applied.`
+8. **Finish Google setup.** Make sure `https://patchboard.example.com/api/auth/callback/google` is an authorized
+   redirect URI in your Google OAuth client.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**Optional, show deployments:** in Coolify go to **Keys & Tokens → API tokens**, create a token with read access
+(make sure the API is enabled in Coolify's settings), then set `COOLIFY_URL` (e.g. `https://coolify.example.com`)
+and `COOLIFY_API_TOKEN` on Patchboard and redeploy.
 
-## Deploy on Vercel
+> Prefer Docker Compose? Coolify can also deploy `docker-compose.yml` with the Docker Compose build pack. The
+> Dockerfile route above, with a Coolify-managed database, is simpler to back up and upgrade.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## GitHub App setup
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Patchboard talks to GitHub through a GitHub App that **you** create and own. It only sees the repositories you
+install it on.
+
+1. Go to **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
+   (for an organization: **Org settings → Developer settings → GitHub Apps**).
+2. **GitHub App name:** anything unique, e.g. `Patchboard (your-name)`. **Homepage URL:** your Patchboard URL.
+3. **Webhook:** uncheck **Active**. Patchboard doesn't use webhooks.
+4. Leave **Callback URL** empty and **Request user authorization (OAuth) during installation** unchecked.
+5. **Repository permissions** (everything else stays *No access*):
+
+   | Permission | Access | Why |
+   | --- | --- | --- |
+   | Contents | **Read and write** | read config files, merge PRs, create the onboarding branch |
+   | Pull requests | **Read and write** | list update PRs, merge them, open the onboarding PR |
+   | Checks | **Read-only** | CI status of the default branch and each PR |
+   | Dependabot alerts | **Read-only** | open security alerts and their severity |
+   | Metadata | **Read-only** | always required by GitHub |
+   | Workflows | Read and write (*optional*) | only so **Onboard repo** can add the CI workflow file. GitHub requires this permission for any change under `.github/workflows/`. Without it, Patchboard adds everything else and shows you the CI file to add by hand. |
+
+6. **Where can this GitHub App be installed?** **Only on this account.**
+7. Click **Create GitHub App**. Note the **App ID** at the top of the page → `GITHUB_APP_ID`.
+8. Scroll to **Private keys → Generate a private key**. A `.pem` file downloads. Encode it on one line:
+   ```bash
+   base64 -w0 your-app.private-key.pem                 # Linux
+   base64 -i your-app.private-key.pem | tr -d '\n'     # macOS
+   ```
+   Put the result in `GITHUB_APP_PRIVATE_KEY`. (Pasting the PEM with `\n` for line breaks also works.)
+9. **Install App** (left menu) → choose your account → **Only select repositories** or **All repositories**.
+
+If you change permissions later, GitHub asks each installation to approve them. The Setup page tells you when
+an installation hasn't accepted them yet.
+
+> Also enable **Dependabot alerts** on each repo (Settings → Code security), and install the
+> [Renovate GitHub App](https://github.com/apps/renovate) on repos you onboard.
+
+## Google OAuth setup
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create (or pick) a project.
+2. **APIs & Services → OAuth consent screen** (Google Auth Platform): app name `Patchboard`, user type
+   **External**, your support email. The default scopes (`openid`, `email`, `profile`) are all Patchboard needs.
+   While the app is in *Testing*, add your Google accounts as **test users**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application.**
+   - **Authorized JavaScript origins:** `https://patchboard.example.com`
+   - **Authorized redirect URIs:** `https://patchboard.example.com/api/auth/callback/google`
+
+   The redirect URL format is always `<your Patchboard URL>/api/auth/callback/google`.
+   For local use add `http://localhost:3000` and `http://localhost:3000/api/auth/callback/google` too.
+4. Copy the **Client ID** → `AUTH_GOOGLE_ID` and **Client secret** → `AUTH_GOOGLE_SECRET`.
+5. List who may sign in in `ALLOWED_EMAILS`. Anyone else is turned away, even with a valid Google account.
+
+## Configuration
+
+Everything is configured with environment variables. [`.env.example`](.env.example) documents each one.
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | yes | | PostgreSQL connection string (stores only the activity log). |
+| `AUTH_SECRET` | yes | | 32+ random characters used to encrypt session cookies. `openssl rand -base64 32` |
+| `AUTH_GOOGLE_ID` | yes | | Google OAuth client ID. |
+| `AUTH_GOOGLE_SECRET` | yes | | Google OAuth client secret. |
+| `ALLOWED_EMAILS` | yes | | Comma-separated Google emails allowed to sign in. Empty = nobody. |
+| `AUTH_URL` | recommended | from request | Public URL, e.g. `https://patchboard.example.com`. |
+| `AUTH_TRUST_HOST` | behind a proxy | | `true` to trust `X-Forwarded-*` headers (Coolify, Traefik, nginx, Docker). |
+| `GITHUB_APP_ID` | yes | | Numeric GitHub App ID. |
+| `GITHUB_APP_PRIVATE_KEY` | yes | | App private key: PEM (with `\n`) or base64 of the `.pem` file. |
+| `GITHUB_ALLOWED_OWNERS` | no | all | Only show installations owned by these GitHub accounts/orgs. |
+| `GITHUB_API_URL` | no | `https://api.github.com` | GitHub Enterprise Server API URL, e.g. `https://github.example.com/api/v3`. |
+| `COOLIFY_URL` | no | | Coolify base URL. Enables the deployments integration with the token below. |
+| `COOLIFY_API_TOKEN` | no | | Coolify API token (read access is enough). |
+| `CACHE_TTL_SECONDS` | no | `300` | How long GitHub data is cached. |
+| `STALE_PR_DAYS` | no | `14` | Update PRs open longer than this make a repo "needs attention". |
+| `ONBOARD_PNPM_VERSION` | no | `10.34.9` | pnpm version written to `packageManager` when onboarding a repo. |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `20` | Sign-in attempts per IP per minute. |
+| `WRITE_RATE_LIMIT_PER_MINUTE` | no | `10` | Merge/onboard actions per user per minute. |
+| `READ_RATE_LIMIT_PER_MINUTE` | no | `30` | Refreshes and previews per user per minute. |
+| `TZ` | no | `UTC` | Time zone for absolute times on the Activity page. |
+| `PORT` | no | `3000` | Host port in `docker-compose.yml`. |
+| `POSTGRES_PASSWORD` | no | `patchboard` | Password of the bundled Postgres in `docker-compose.yml`. |
+| `SKIP_MIGRATIONS` | no | `false` | Skip `prisma migrate deploy` on container start. |
+| `MIGRATION_MAX_ATTEMPTS` | no | `15` | Migration retries (3 s apart) while the database starts. |
+
+## Local development
+
+```bash
+pnpm install
+cp .env.example .env
+pnpm prisma dev --detach          # local Postgres; or: docker compose up -d db
+pnpm db:deploy                    # apply migrations
+pnpm dev                          # http://localhost:3000
+```
+
+No GitHub App yet? Run the mock API and point Patchboard at it (see [CONTRIBUTING.md](CONTRIBUTING.md)):
+
+```bash
+node scripts/mock-api.mjs         # fake GitHub + Coolify with six demo repos
+```
+
+Checks used in CI: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, plus a Docker build and smoke test.
+
+**Rebranding:** all colors, radii, spacing and fonts are tokens in [`app/theme.css`](app/theme.css). Logos live in
+`public/brand/`; regenerate the favicon, app icons and social image with `pnpm brand:generate`. A test checks that
+every text color still meets WCAG AA contrast in both themes.
+
+## FAQ
+
+**Does Patchboard store my code or GitHub data?**
+No. It reads from GitHub on demand and caches results in memory for a few minutes. The database holds only the
+activity log.
+
+**Will it ever push to my default branch?**
+No. Onboarding always creates a new `patchboard/onboarding-*` branch and opens a pull request. The only way
+Patchboard changes your default branch is the **Merge** button, after you confirm.
+
+**Does Patchboard automerge?**
+No. Renovate automerges grouped minor and patch updates, and only after all status checks pass
+(`ignoreTests: false`). Patchboard tells you when a default branch doesn't require checks, and shows how to turn
+that on, so automerge can't merge a broken build. Major updates are never automerged.
+
+**Why a GitHub App instead of a personal access token?**
+An App has narrow, per-repository permissions you can see and revoke, short-lived tokens, and isn't tied to your
+personal account's full access.
+
+**A repo shows "Unknown". Why?**
+Some data couldn't be loaded, usually a missing App permission or GitHub's rate limit. Hover the cell or open the
+Setup page for details.
+
+**Can I run several replicas?**
+Run one. Rate limits and the cache live in memory, which suits a personal or small-team tool.
+
+**Does it work with GitHub Enterprise Server?**
+Set `GITHUB_API_URL` to your instance's API URL.
+
+**How do I give someone else access?**
+Add their Google email to `ALLOWED_EMAILS` and restart. Removing an email locks that person out on their next
+request.
+
+## Roadmap
+
+- GitHub webhooks for instant updates instead of polling
+- "Merge all safe updates" for low-risk PRs that passed checks
+- Weekly email or Slack digest
+- Onboarding templates for npm, Yarn and Bun
+- Snooze or acknowledge an alert with a note
+- Optional shared cache and rate limits (Redis) for multi-instance deployments
+- GitLab support
+
+## Contributing & security
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately as
+described in [SECURITY.md](SECURITY.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)
