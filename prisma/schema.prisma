@@ -1,0 +1,37 @@
+// Patchboard stores very little: GitHub is the source of truth for repo data.
+// The database only keeps the audit trail of actions taken through Patchboard.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AuditResult {
+  PENDING
+  SUCCESS
+  FAILURE
+  DENIED
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  createdAt  DateTime    @default(now())
+  finishedAt DateTime?
+  actorEmail String
+  /// Machine-readable action name, e.g. "pr.merge" or "repo.onboard".
+  action     String
+  /// "owner/name" of the repository the action touched, if any.
+  repo       String?
+  /// Human-readable target, e.g. "PR #42".
+  target     String?
+  result     AuditResult @default(PENDING)
+  /// Plain-language outcome or error message. Never contains secrets.
+  detail     String?
+
+  @@index([createdAt])
+  @@index([repo, createdAt])
+}
