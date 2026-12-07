@@ -64,16 +64,19 @@ describe("guided fix for stuck PRs", () => {
       { body: "@dependabot recreate", user: { login: "me" }, created_at: at(2) },
       { body: "Looks like this PR is <b>already</b> up-to-date", user: { login: "dependabot[bot]" }, created_at: at(3) },
     ]);
-    expect(ask).toEqual({ command: "recreate", at: at(2), reply: "Looks like this PR is already up-to-date" });
+    expect(ask).toEqual({ command: "recreate", at: at(2), reply: "Looks like this PR is already up-to-date", seen: true });
+    const reacted = latestBotAsk([{ body: "@dependabot rebase", created_at: at(0), reactions: { "+1": 1 } }]);
+    expect(reacted?.seen).toBe(true);
+    expect(latestBotAsk([{ body: "@dependabot rebase", created_at: at(0), reactions: { "+1": 0 } }])?.seen).toBe(false);
     expect(latestBotAsk([{ body: "lgtm", user: { login: "me" }, created_at: at(0) }])).toBeNull();
   });
 
   it("moves from fix to waiting to start over to manual", () => {
     expect(stuckStep("dependabot", null, false, now)).toBe("fix");
-    expect(stuckStep("dependabot", { command: "rebase", at: at(55), reply: null }, false, now)).toBe("waiting");
-    expect(stuckStep("dependabot", { command: "rebase", at: at(0), reply: null }, false, now)).toBe("start-over");
-    expect(stuckStep("dependabot", { command: "recreate", at: at(55), reply: null }, false, now)).toBe("waiting");
-    expect(stuckStep("dependabot", { command: "recreate", at: at(0), reply: null }, false, now)).toBe("manual");
+    expect(stuckStep("dependabot", { command: "rebase", at: at(55), reply: null, seen: true }, false, now)).toBe("waiting");
+    expect(stuckStep("dependabot", { command: "rebase", at: at(0), reply: null, seen: true }, false, now)).toBe("start-over");
+    expect(stuckStep("dependabot", { command: "recreate", at: at(55), reply: null, seen: true }, false, now)).toBe("waiting");
+    expect(stuckStep("dependabot", { command: "recreate", at: at(0), reply: null, seen: true }, false, now)).toBe("manual");
     expect(stuckStep("renovate", null, false, now)).toBe("fix");
     expect(stuckStep("renovate", null, true, now)).toBe("waiting");
   });

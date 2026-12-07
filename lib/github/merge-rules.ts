@@ -95,9 +95,20 @@ export function tickRenovateRebase(body: string | null | undefined): string | "a
 }
 
 /** The last time someone asked Dependabot to rebuild a PR, and what it answered. */
-export type BotAsk = { command: BotCommand; at: string; reply: string | null };
+export type BotAsk = {
+  command: BotCommand;
+  at: string;
+  reply: string | null;
+  /** Dependabot reacts to a command it picked up (👍 or 👀) before it starts. */
+  seen: boolean;
+};
 
-type Comment = { body?: string | null; user?: { login?: string } | null; created_at: string };
+type Comment = {
+  body?: string | null;
+  user?: { login?: string } | null;
+  created_at: string;
+  reactions?: { "+1"?: number; eyes?: number; rocket?: number } | null;
+};
 
 const ASK_RE = /^\s*@dependabot\s+(rebase|recreate)\b/i;
 
@@ -106,10 +117,17 @@ export function latestBotAsk(comments: Comment[]): BotAsk | null {
   for (const c of [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const m = (c.body ?? "").match(ASK_RE);
     if (m) {
-      ask = { command: m[1].toLowerCase() as BotCommand, at: c.created_at, reply: null };
+      const r = c.reactions ?? {};
+      ask = {
+        command: m[1].toLowerCase() as BotCommand,
+        at: c.created_at,
+        reply: null,
+        seen: (r["+1"] ?? 0) + (r.eyes ?? 0) + (r.rocket ?? 0) > 0,
+      };
     } else if (ask && !ask.reply && (c.user?.login ?? "").toLowerCase().startsWith("dependabot")) {
       const text = (c.body ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
       ask.reply = text.length > 280 ? `${text.slice(0, 277)}…` : text;
+      ask.seen = true;
     }
   }
   return ask;

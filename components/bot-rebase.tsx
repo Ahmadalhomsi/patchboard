@@ -48,7 +48,9 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
       }
     });
 
-  const command: BotCommand = step === "start-over" ? "recreate" : "rebase";
+  // Never picked up: ask again rather than escalating to a recreate.
+  const ignored = step === "start-over" && ask !== null && !ask.seen;
+  const command: BotCommand = step === "start-over" && !ignored ? "recreate" : "rebase";
   const busyLabel = pending ? "Asking…" : sent ? "Asked" : null;
 
   return (
@@ -69,16 +71,28 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
         <p className="flex items-start gap-1.5 text-fg">
           <ClockIcon size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
           <span>
-            {ask ? `Asked ${name} ${relativeTime(ask.at)}.` : `Asked ${name}.`} Rebuilding takes a few minutes. Press{" "}
-            <strong className="font-semibold">Refresh</strong> at the top to check. Merge turns on when it&apos;s done
-            and checks pass.
+            {ask ? `Asked ${name} ${relativeTime(ask.at)}` : `Asked ${name}`}
+            {ask && bot === "dependabot" ? (ask.seen ? " and it's working on it (👍 on the comment)." : ", and it hasn't picked it up yet (no 👍 on the comment). It can take a while when GitHub is busy.") : "."}{" "}
+            Rebuilding takes a few minutes. Press <strong className="font-semibold">Refresh</strong> at the top to check.
+            Merge turns on when it&apos;s done and checks pass.
           </span>
         </p>
       ) : step === "start-over" ? (
-        <p className="text-fg">
-          Rebuilding didn&apos;t fix it. Next step: <strong className="font-semibold">start over</strong>. Dependabot
-          closes this attempt and makes a fresh PR with the same updates.
-        </p>
+        ask && !ask.seen ? (
+          <p className="flex items-start gap-1.5 text-fg">
+            <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
+            <span>
+              Dependabot never picked up the request from {relativeTime(ask.at)} (no 👍 on the comment). It only
+              listens to accounts that can push to this repository: check on the Setup page which account the token
+              belongs to. Then try again; if it still doesn&apos;t react, open the PR on GitHub.
+            </span>
+          </p>
+        ) : (
+          <p className="text-fg">
+            Rebuilding didn&apos;t fix it. Next step: <strong className="font-semibold">start over</strong>. Dependabot
+            throws away this PR&apos;s branch and builds it again from scratch, with the same updates.
+          </p>
+        )
       ) : (
         <p className="flex items-start gap-1.5 text-fg">
           <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
@@ -103,10 +117,10 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
               type="button"
               className="pb-btn pb-btn-primary pb-btn-sm"
               disabled={pending || sent}
-              onClick={() => (step === "start-over" ? setConfirmStartOver(true) : ask_("rebase"))}
+              onClick={() => (command === "recreate" ? setConfirmStartOver(true) : ask_("rebase"))}
             >
               <RefreshIcon size={14} />
-              {busyLabel ?? (step === "start-over" ? "Start over" : "Fix this PR")}
+              {busyLabel ?? (command === "recreate" ? "Start over" : ignored ? "Try again" : "Fix this PR")}
             </button>
           ) : (
             <CopyCommand command={`@dependabot ${command}`} />
