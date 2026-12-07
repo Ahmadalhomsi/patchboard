@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { coolifyLink, describeAppStatus, describeDeployment, normalizeGitRepository } from "@/lib/coolify-utils";
 
 describe("normalizeGitRepository", () => {
@@ -63,5 +63,29 @@ describe("deployNoteFor", async () => {
     expect(deployNoteFor([app("web", "main", false)], "main")).toContain("auto-deploy is off");
     expect(deployNoteFor([app("staging", "develop", true)], "main")).toBeNull();
     expect(deployNoteFor([], "main")).toBeNull();
+  });
+});
+
+describe("getCoolifyConfig", async () => {
+  const { getCoolifyConfig } = await import("@/lib/config");
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("ignores the COOLIFY_URL that Coolify injects into every app", () => {
+    vi.stubEnv("COOLIFY_URL", "https://patchboard.example.com");
+    vi.stubEnv("COOLIFY_API_URL", "");
+    vi.stubEnv("COOLIFY_API_TOKEN", "");
+    expect(getCoolifyConfig()).toEqual({ enabled: false });
+  });
+
+  it("is enabled with COOLIFY_API_URL and COOLIFY_API_TOKEN", () => {
+    vi.stubEnv("COOLIFY_API_URL", "https://coolify.example.com/");
+    vi.stubEnv("COOLIFY_API_TOKEN", "token");
+    expect(getCoolifyConfig()).toEqual({ enabled: true, url: "https://coolify.example.com", token: "token" });
+  });
+
+  it("asks for the missing half", () => {
+    vi.stubEnv("COOLIFY_API_URL", "https://coolify.example.com");
+    vi.stubEnv("COOLIFY_API_TOKEN", "");
+    expect(getCoolifyConfig()).toMatchObject({ enabled: false, problem: expect.stringContaining("COOLIFY_API_TOKEN") });
   });
 });

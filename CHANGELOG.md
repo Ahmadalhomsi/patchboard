@@ -14,6 +14,11 @@ All notable changes to Patchboard are documented here. The format follows
   `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` still work and take precedence.
 - **Disconnect** on the Setup page to forget a connected App (audited).
 
+### Changed
+
+- **`COOLIFY_URL` is now `COOLIFY_API_URL`.** Coolify injects its own `COOLIFY_URL` (the app's URL) into every
+  container, which made Setup report the optional Coolify integration as "Needs fixing" on Coolify deployments.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

@@ -73,7 +73,7 @@ async function coolifyGet(baseUrl: string, token: string, path: string): Promise
       cache: "no-store",
     });
   } catch {
-    throw new CoolifyError("Patchboard couldn't reach Coolify. Check COOLIFY_URL and that Coolify is running.");
+    throw new CoolifyError("Patchboard couldn't reach Coolify. Check COOLIFY_API_URL and that Coolify is running.");
   }
   if (res.status === 401 || res.status === 403) {
     throw new CoolifyError("Coolify rejected the API token. Check COOLIFY_API_TOKEN and its permissions.");

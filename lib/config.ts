@@ -151,13 +151,13 @@ export type CoolifyConfig =
   | { enabled: false; problem?: string };
 
 export function getCoolifyConfig(): CoolifyConfig {
-  const rawUrl = env("COOLIFY_URL");
+  const rawUrl = env("COOLIFY_API_URL");
   const token = env("COOLIFY_API_TOKEN");
   if (!rawUrl && !token) return { enabled: false };
   if (!rawUrl || !token) {
     return {
       enabled: false,
-      problem: "Set both COOLIFY_URL and COOLIFY_API_TOKEN to enable the Coolify integration.",
+      problem: "Set both COOLIFY_API_URL and COOLIFY_API_TOKEN to enable the Coolify integration.",
     };
   }
   try {
@@ -165,7 +165,7 @@ export function getCoolifyConfig(): CoolifyConfig {
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error();
     return { enabled: true, url: url.origin, token };
   } catch {
-    return { enabled: false, problem: "COOLIFY_URL must be a full URL such as https://coolify.example.com." };
+    return { enabled: false, problem: "COOLIFY_API_URL must be a full URL such as https://coolify.example.com." };
   }
 }
 
@@ -244,7 +244,7 @@ export async function getConfigChecks(): Promise<ConfigCheck[]> {
       hint: "Optional. Only show installations owned by these GitHub accounts.",
     },
     {
-      name: "COOLIFY_URL / COOLIFY_API_TOKEN",
+      name: "COOLIFY_API_URL / COOLIFY_API_TOKEN",
       label: "Coolify (optional)",
       state: coolify.enabled ? "ok" : coolify.problem ? "invalid" : "optional",
       hint: coolify.enabled

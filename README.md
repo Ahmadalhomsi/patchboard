@@ -126,8 +126,10 @@ Patchboard deploys from this Git repository with only environment variables to s
 9. **Connect GitHub.** Sign in, open **Setup** and click **Create GitHub App** ([details](#connect-github)).
 
 **Optional, show deployments:** in Coolify go to **Keys & Tokens → API tokens**, create a token with read access
-(make sure the API is enabled in Coolify's settings), then set `COOLIFY_URL` (e.g. `https://coolify.example.com`)
-and `COOLIFY_API_TOKEN` on Patchboard and redeploy.
+(make sure the API is enabled in Coolify's settings), then set `COOLIFY_API_URL` to your Coolify dashboard's
+address (e.g. `https://coolify.example.com`) and `COOLIFY_API_TOKEN` on Patchboard, and redeploy. One Coolify
+dashboard covers every server it manages. Skipping this is fine: Patchboard works the same without it, and
+Coolify's own notifications (email, Telegram, ...) still tell you about failed deploys.
 
 > Prefer Docker Compose? Coolify can also deploy `docker-compose.yml` with the Docker Compose build pack. The
 > Dockerfile route above, with a Coolify-managed database, is simpler to back up and upgrade.
@@ -223,7 +225,7 @@ Everything is configured with environment variables. [`.env.example`](.env.examp
 | `GITHUB_APP_PRIVATE_KEY` | no | | Only for manual setup. App private key: PEM (with `\n`) or base64 of the `.pem` file. |
 | `GITHUB_ALLOWED_OWNERS` | no | all | Only show installations owned by these GitHub accounts/orgs. |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub Enterprise Server API URL, e.g. `https://github.example.com/api/v3`. |
-| `COOLIFY_URL` | no | | Coolify base URL. Enables the deployments integration with the token below. |
+| `COOLIFY_API_URL` | no | | Coolify base URL. Enables the deployments integration with the token below. |
 | `COOLIFY_API_TOKEN` | no | | Coolify API token (read access is enough). |
 | `CACHE_TTL_SECONDS` | no | `300` | How long GitHub data is cached. |
 | `STALE_PR_DAYS` | no | `14` | Update PRs open longer than this make a repo "needs attention". |

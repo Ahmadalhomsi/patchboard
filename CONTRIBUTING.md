@@ -28,7 +28,7 @@ Then set in `.env` (leave `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` empty):
 
 ```bash
 GITHUB_API_URL=http://127.0.0.1:4010
-COOLIFY_URL=http://127.0.0.1:4010
+COOLIFY_API_URL=http://127.0.0.1:4010
 COOLIFY_API_TOKEN=mock-coolify-token
 ```
 

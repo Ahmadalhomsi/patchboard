@@ -283,7 +283,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { total_count: repositories.length, repositories });
   }
 
-  // --- Coolify API (COOLIFY_URL=http://127.0.0.1:4010, COOLIFY_API_TOKEN=mock-coolify-token) ---
+  // --- Coolify API (COOLIFY_API_URL=http://127.0.0.1:4010, COOLIFY_API_TOKEN=mock-coolify-token) ---
   if (p.startsWith("/api/v1/")) {
     if (req.headers.authorization !== "Bearer mock-coolify-token") return json(res, 401, { message: "Unauthenticated." });
     if (p === "/api/v1/applications") return json(res, 200, COOLIFY_APPS);
