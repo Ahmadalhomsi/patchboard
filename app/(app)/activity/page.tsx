@@ -17,6 +17,7 @@ const ACTION_LABELS: Record<string, string> = {
   "repo.onboard": "Onboard repository",
   "github.connect": "Connect GitHub",
   "github.disconnect": "Disconnect GitHub",
+  "repos.preferences": "Change tracked repositories",
 };
 
 const RESULT_STATE = {

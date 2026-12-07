@@ -1,5 +1,5 @@
 // Patchboard stores very little: GitHub is the source of truth for repo data.
-// The database only keeps the audit trail of actions taken through Patchboard.
+// The database keeps the audit trail, board preferences and the one-click GitHub App.
 
 generator client {
   provider = "prisma-client"
@@ -49,4 +49,30 @@ model GithubAppCredential {
   privateKeyEnc String
   createdBy     String
   createdAt     DateTime @default(now())
+}
+
+enum RepoPriority {
+  HIGH
+  NORMAL
+  LOW
+}
+
+/// Per-repository board preferences. A repository without a row uses the
+/// defaults from BoardSettings (tracked or not) and NORMAL priority.
+model RepoSetting {
+  /// Lowercased "owner/name".
+  fullName  String       @id
+  tracked   Boolean      @default(true)
+  priority  RepoPriority @default(NORMAL)
+  updatedBy String
+  updatedAt DateTime     @updatedAt
+}
+
+/// Board-wide preferences. Only one row ("default").
+model BoardSettings {
+  id            String   @id @default("default")
+  /// Whether repositories without a RepoSetting row (new ones) appear on the board.
+  trackNewRepos Boolean  @default(true)
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
 }

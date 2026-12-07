@@ -186,6 +186,8 @@ export type RepoOverview = {
   lastMerged: MergedUpdate | null;
   requiredChecks: boolean | null;
   health: Health;
+  /** When this data was fetched from GitHub (it is cached for CACHE_TTL_SECONDS). */
+  fetchedAt: string;
 };
 
 async function loadRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
@@ -219,7 +221,7 @@ async function loadRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
     dataErrors: updates.state === "error",
   });
 
-  return { repo, alerts: alerts.summary, ci, updates, lastMerged, requiredChecks, health };
+  return { repo, alerts: alerts.summary, ci, updates, lastMerged, requiredChecks, health, fetchedAt: now.toISOString() };
 }
 
 export function getRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
@@ -227,8 +229,9 @@ export function getRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
   return cached(`gh:overview:${repo.fullName.toLowerCase()}`, cacheTtlSeconds, () => loadRepoOverview(repo));
 }
 
-export async function getOverview(): Promise<RepoOverview[]> {
-  const repos = await listRepos();
+/** Overview rows for the given repositories (default: every repository the App can see). */
+export async function getOverview(only?: RepoInfo[]): Promise<RepoOverview[]> {
+  const repos = only ?? (await listRepos());
   return mapLimit(repos, 4, (repo) =>
     getRepoOverview(repo).catch(
       (err): RepoOverview => {
@@ -240,7 +243,8 @@ export async function getOverview(): Promise<RepoOverview[]> {
           updates: { state: "error", message },
           lastMerged: null,
           requiredChecks: null,
-          health: { level: "unknown", reason: message },
+          health: { level: "unknown", reason: message, others: [] },
+          fetchedAt: new Date().toISOString(),
         };
       },
     ),
