@@ -7,10 +7,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <>
       <AppHeader email={user.email} />
-      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+      <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {children}
       </main>
-      <footer className="border-t border-border py-6 text-center text-xs text-fg-subtle">
+      <footer className="border-t border-border py-5 text-center text-xs text-fg-subtle">
         Patchboard {APP_VERSION} · open source, self-hosted ·{" "}
         <a className="pb-link" href={PROJECT_URL} rel="noreferrer">
           GitHub

@@ -18,7 +18,7 @@ built for developers who aren't DevOps experts.
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/board-light.png" alt="The Patchboard board in light mode: six repositories sorted by health, with security alerts, update PRs, CI status and deployments" width="49%">
+  <img src="docs/screenshots/board-light.png" alt="The Patchboard board in light mode: tracked repositories grouped by priority, with status, security alerts, update PRs and CI checks" width="49%">
   <img src="docs/screenshots/board-dark.png" alt="The same board in dark mode" width="49%">
 </p>
 
@@ -32,8 +32,12 @@ confirmation that tells you exactly what will happen first.
 ## Features
 
 **Overview (read-only)**
-- One table for every repo: open security alerts by severity, open Renovate/Dependabot PRs, CI status of the
-  default branch, the last merged update, and a **health badge** (green / amber / red) with a one-line reason.
+- One table for every repo: open security alerts by severity, open Renovate/Dependabot PRs, CI checks on the
+  default branch, the last merged update, and a **status** (healthy / needs attention / security risk) with a
+  one-line reason. Filter by status or search by name.
+- **Choose what you track.** On the **Repositories** page, take unused repositories off the board (they aren't
+  checked at all, so the board loads faster), set **High / Normal / Low** priority, and decide whether new
+  repositories show up automatically. Bulk actions include *Ignore inactive* (no push in 6 months).
 - Repo pages that explain each alert and update PR: how risky it is, whether it ships to production, and how to fix it.
 - Colors always come with an icon and text. Green = healthy, amber = needs attention, red = security risk.
 
@@ -64,6 +68,10 @@ confirmation that tells you exactly what will happen first.
 <p align="center">
   <img src="docs/screenshots/merge-dialog-light.png" alt="Merge confirmation dialog warning that merging may deploy to production" width="49%">
   <img src="docs/screenshots/onboard-dialog-dark.png" alt="Onboarding dialog listing the files the pull request will add" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/repositories-light.png" alt="The Repositories page: a checkbox per repository to keep it on the board, its last push, and a priority menu" width="70%">
 </p>
 
 ## Contents
@@ -265,7 +273,19 @@ every text color still meets WCAG AA contrast in both themes.
 
 **Does Patchboard store my code or GitHub data?**
 No. It reads from GitHub on demand and caches results in memory for a few minutes. The database holds only the
-activity log and, if you used one-click setup, the GitHub App's ID and encrypted private key.
+activity log, your board preferences (tracked repositories and priorities) and, if you used one-click setup, the
+GitHub App's ID and encrypted private key.
+
+**How often does it check GitHub? Is there a cron job?**
+No cron job. When you open the board, Patchboard loads data for your tracked repositories and keeps it for
+`CACHE_TTL_SECONDS` (5 minutes by default); views within that time are instant and cost no API calls. The
+board shows how old the data is, and **Refresh** loads it again right away. Ignored repositories are never
+checked.
+
+**What does the "Checks" column mean?**
+The result of GitHub Actions (or other CI) on the latest commit of each repository's default branch: do the
+tests and build pass? It has nothing to do with deployments; with the Coolify integration on, deployments get
+their own column. "Not set up" means the repository has no CI; **Onboard repo** can add it.
 
 **Will it ever push to my default branch?**
 No. Onboarding always creates a new `patchboard/onboarding-*` branch and opens a pull request. The only way

@@ -63,6 +63,13 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
               <HealthBadge level={overview.health.level} />
               <span className="text-sm text-fg-muted">{overview.health.reason}</span>
             </div>
+            {overview.health.others.length > 0 ? (
+              <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-fg-muted marker:text-fg-subtle">
+                {overview.health.others.map((o) => (
+                  <li key={o}>{o}</li>
+                ))}
+              </ul>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <a href={repo.htmlUrl} className="pb-btn pb-btn-secondary" rel="noreferrer">
@@ -76,7 +83,7 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
 
       <dl className="grid gap-3 sm:grid-cols-3">
         <Fact label={`CI on ${repo.defaultBranch}`}>
-          <CiCell ci={overview.ci} />
+          <CiCell ci={overview.ci} branch={repo.defaultBranch} />
         </Fact>
         <Fact label="Required checks before merge">
           {overview.requiredChecks === true ? (

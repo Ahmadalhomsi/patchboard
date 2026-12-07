@@ -28,11 +28,13 @@ export function LogoMark({ size = 28, title }: { size?: number; title?: string }
 }
 
 /** Horizontal wordmark: mark + name. Text follows the current theme color. */
-export function Wordmark({ size = 28 }: { size?: number }) {
+export function Wordmark({ size = 28, collapse = false }: { size?: number; collapse?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <LogoMark size={size} />
-      <span className="text-[1.0625rem] font-bold tracking-tight text-fg">Patchboard</span>
+      <span className={`text-[1.0625rem] font-bold tracking-tight text-fg ${collapse ? "hidden sm:inline" : ""}`}>
+        Patchboard
+      </span>
     </span>
   );
 }

@@ -13,8 +13,18 @@ All notable changes to Patchboard are documented here. The format follows
   it encrypted, then takes you to install it. No more copying App IDs and private keys.
   `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` still work and take precedence.
 - **Disconnect** on the Setup page to forget a connected App (audited).
+- **Repositories page:** choose which repositories appear on the board (ignored ones aren't checked at all), set
+  High / Normal / Low priority, decide whether new repositories are tracked automatically, and bulk-ignore
+  inactive ones. Saved in the database and audited.
+- **Board filters:** filter by status, search by name; high-priority repositories come first, grouped.
+- The board shows how fresh its data is ("updated 2 minutes ago").
 
 ### Changed
+
+- **Calmer, denser design:** single-line table cells, no stat cards, smaller radii, flatter surfaces, quieter
+  dark-mode status colors, ink-colored primary buttons. Health reasons no longer say "(+N more)"; the other
+  issues are listed on the repo page and in the row's tooltip.
+- The "CI (default branch)" column is now **Checks**, with an explanation under the table.
 
 - **`COOLIFY_URL` is now `COOLIFY_API_URL`.** Coolify injects its own `COOLIFY_URL` (the app's URL) into every
   container, which made Setup report the optional Coolify integration as "Needs fixing" on Coolify deployments.

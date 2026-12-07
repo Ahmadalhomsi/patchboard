@@ -75,7 +75,7 @@ export function computeHealth(input: HealthInput): Health {
   if (alerts.state === "ok" && alerts.productionUrgent > 0) {
     issues.push({
       level: "risk",
-      reason: `${plural(alerts.productionUrgent, "critical/high alert")} in production dependencies`,
+      reason: `${plural(alerts.productionUrgent, "critical or high alert")} in production dependencies`,
     });
   }
   if (ci.state === "failing") {
@@ -108,14 +108,14 @@ export function computeHealth(input: HealthInput): Health {
     const ciPart = ci.state === "pending" ? "CI is running" : "CI is passing";
     const updatesPart =
       input.openUpdates > 0 ? ` · ${plural(input.openUpdates, "update")} ready to review` : "";
-    return { level: "healthy", reason: `No open alerts, ${ciPart}${updatesPart}` };
+    return { level: "healthy", reason: `No open alerts, ${ciPart}${updatesPart}`, others: [] };
   }
 
   const worst = issues.reduce((a, b) => (RANK[b.level] > RANK[a.level] ? b : a));
-  const others = issues.length - 1;
   return {
     level: worst.level,
-    reason: others > 0 ? `${worst.reason} (+${others} more)` : worst.reason,
+    reason: worst.reason,
+    others: issues.filter((i) => i !== worst).map((i) => i.reason),
   };
 }
 

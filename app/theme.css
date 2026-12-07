@@ -21,38 +21,39 @@
   --pb-accent-soft: light-dark(#eef2ff, #1e1b4b);
   --pb-accent-soft-fg: light-dark(#3730a3, #c7d2fe);
 
-  /* Surfaces and text */
-  --pb-bg: light-dark(#f6f7f9, #0d0f14);
-  --pb-surface: light-dark(#ffffff, #151821);
-  --pb-surface-muted: light-dark(#f1f3f6, #1b1f2b);
-  --pb-border: light-dark(#e2e5ea, #2a2f3d);
-  --pb-border-strong: light-dark(#c8cdd5, #3b4255);
-  --pb-fg: light-dark(#111827, #e8eaf0);
-  --pb-fg-muted: light-dark(#4b5563, #a6acba);
-  --pb-fg-subtle: light-dark(#5f6672, #8c93a4);
+  /* Surfaces and text. Near-neutral, barely cool, so status colors carry the meaning. */
+  --pb-bg: light-dark(#f7f8fa, #0b0c0f);
+  --pb-surface: light-dark(#ffffff, #111317);
+  --pb-surface-muted: light-dark(#f2f4f7, #171a1f);
+  --pb-border: light-dark(#e4e7ec, #23272e);
+  --pb-border-strong: light-dark(#cdd2da, #343943);
+  --pb-fg: light-dark(#111827, #e6e8eb);
+  --pb-fg-muted: light-dark(#4b5563, #a3a8b1);
+  --pb-fg-subtle: light-dark(#5f6672, #8c929c);
   --pb-focus-ring: light-dark(#4f46e5, #a5b4fc);
 
-  /* Status: base (icons, text on surface), soft (badge background), strong (text on soft) */
-  --pb-ok: light-dark(#15803d, #4ade80);
-  --pb-ok-soft: light-dark(#dcfce7, #0f2a1a);
-  --pb-ok-strong: light-dark(#166534, #86efac);
+  /* Status: base (icons, text on surface), soft (badge background), strong (text on soft).
+     Dark values are slightly desaturated so a board full of alerts stays readable. */
+  --pb-ok: light-dark(#15803d, #5cc285);
+  --pb-ok-soft: light-dark(#e3f5e9, #122219);
+  --pb-ok-strong: light-dark(#166534, #93d8ad);
 
-  --pb-warn: light-dark(#b45309, #fbbf24);
-  --pb-warn-soft: light-dark(#fef3c7, #33250a);
-  --pb-warn-strong: light-dark(#92400e, #fcd34d);
+  --pb-warn: light-dark(#b45309, #e0aa45);
+  --pb-warn-soft: light-dark(#fbf0d9, #261f10);
+  --pb-warn-strong: light-dark(#92400e, #ecc477);
 
-  --pb-risk: light-dark(#b91c1c, #f87171);
-  --pb-risk-soft: light-dark(#fee2e2, #3a1212);
-  --pb-risk-strong: light-dark(#991b1b, #fca5a5);
+  --pb-risk: light-dark(#c0262d, #ec7b70);
+  --pb-risk-soft: light-dark(#fbe6e5, #2a1514);
+  --pb-risk-strong: light-dark(#991b1b, #f2a59c);
 
-  --pb-neutral: light-dark(#4b5563, #a6acba);
-  --pb-neutral-soft: light-dark(#eef0f3, #1f2430);
+  --pb-neutral: light-dark(#4b5563, #a3a8b1);
+  --pb-neutral-soft: light-dark(#eef0f3, #1c1f25);
   --pb-neutral-strong: light-dark(#374151, #d1d5db);
 
-  /* Shape */
-  --pb-radius-sm: 6px;
-  --pb-radius: 10px;
-  --pb-radius-lg: 14px;
+  /* Shape: small radii read as a tool, not a toy. */
+  --pb-radius-sm: 4px;
+  --pb-radius: 6px;
+  --pb-radius-lg: 8px;
 
   /* Spacing: base unit for Tailwind's spacing scale (p-4 = 4 × unit) */
   --pb-space-unit: 0.25rem;
@@ -62,9 +63,9 @@
     "Noto Sans", sans-serif;
   --pb-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* Elevation */
-  --pb-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 0.06), rgb(0 0 0 / 0.4));
-  --pb-shadow-lg: 0 12px 32px light-dark(rgb(16 24 40 / 0.14), rgb(0 0 0 / 0.55));
+  /* Elevation: borders do the work; shadows only for overlays. */
+  --pb-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 0.04), rgb(0 0 0 / 0));
+  --pb-shadow-lg: 0 12px 32px light-dark(rgb(16 24 40 / 0.14), rgb(0 0 0 / 0.6));
 }
 
 :root[data-theme="light"] {

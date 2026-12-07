@@ -44,7 +44,7 @@ describe("summarizeCheckRuns", () => {
 
 describe("computeHealth", () => {
   it("is healthy with no alerts and passing CI", () => {
-    expect(computeHealth(base)).toEqual({ level: "healthy", reason: "No open alerts, CI is passing" });
+    expect(computeHealth(base)).toEqual({ level: "healthy", reason: "No open alerts, CI is passing", others: [] });
     expect(computeHealth({ ...base, openUpdates: 3 }).reason).toBe(
       "No open alerts, CI is passing · 3 updates ready to review",
     );
@@ -56,7 +56,8 @@ describe("computeHealth", () => {
       alerts: { state: "ok", counts: { critical: 1, high: 0, medium: 2, low: 0 }, total: 3, productionUrgent: 1 },
     });
     expect(h.level).toBe("risk");
-    expect(h.reason).toBe("1 critical/high alert in production dependencies (+1 more)");
+    expect(h.reason).toBe("1 critical or high alert in production dependencies");
+    expect(h.others).toEqual(["2 lower-risk security alerts open"]);
   });
 
   it("is amber (not red) for dev-only high alerts", () => {
@@ -64,7 +65,7 @@ describe("computeHealth", () => {
       ...base,
       alerts: { state: "ok", counts: { critical: 0, high: 2, medium: 0, low: 0 }, total: 2, productionUrgent: 0 },
     });
-    expect(h).toEqual({ level: "attention", reason: "2 lower-risk security alerts open" });
+    expect(h).toEqual({ level: "attention", reason: "2 lower-risk security alerts open", others: [] });
   });
 
   it("flags failing CI, disabled alerts, stale PRs and missing CI", () => {

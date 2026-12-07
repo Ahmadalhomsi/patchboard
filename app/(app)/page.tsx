@@ -2,23 +2,39 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DeploymentCell } from "@/components/deployments";
 import { EmptyState, ErrorPanel } from "@/components/empty-state";
-import { AlertTriangleIcon, CheckCircleIcon, ExternalLinkIcon, GridIcon, PlusIcon, ShieldAlertIcon } from "@/components/icons";
+import { ArrowDownIcon, ArrowUpIcon, LockIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { AlertsCell, CiCell, LastMergedCell, UpdatesCell } from "@/components/repo-cells";
-import { HealthBadge } from "@/components/status";
+import { HEALTH_META, HealthStatus, healthIcon } from "@/components/status";
 import { getGithubConfig } from "@/lib/config";
 import { appsForRepo, getCoolifyState, type CoolifyState } from "@/lib/coolify";
-import { getAppInfo, GithubNotConfiguredError } from "@/lib/github/app";
+import { relativeTime } from "@/lib/format";
+import { getAppInfo, GithubNotConfiguredError, listRepos, type RepoInfo } from "@/lib/github/app";
 import { toFriendlyError } from "@/lib/github/errors";
 import { HEALTH_SORT } from "@/lib/github/health";
 import { getOverview, type RepoOverview } from "@/lib/github/repo-data";
+import type { HealthLevel } from "@/lib/github/types";
 import { logError } from "@/lib/log";
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_SORT, resolvePref, type Priority } from "@/lib/repo-prefs";
+import { getBoardPrefs } from "@/lib/repo-settings";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Board" };
 
-export default async function BoardPage() {
+const FILTERS = ["all", "risk", "attention", "unknown", "healthy"] as const;
+type Filter = (typeof FILTERS)[number];
+
+type Row = RepoOverview & { priority: Priority };
+
+function one(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
+}
+
+export default async function BoardPage({ searchParams }: PageProps<"/">) {
   await requireUser();
+  const params = await searchParams;
+  const filter: Filter = FILTERS.find((f) => f === one(params.status)) ?? "all";
+  const query = (one(params.q) ?? "").trim().slice(0, 100);
 
   if (!(await getGithubConfig()).ok) {
     return (
@@ -36,10 +52,19 @@ export default async function BoardPage() {
     );
   }
 
-  let rows: RepoOverview[];
+  let all: RepoInfo[];
+  let rows: Row[];
   let coolify: CoolifyState;
   try {
-    [rows, coolify] = await Promise.all([getOverview(), getCoolifyState()]);
+    const [repos, prefs] = await Promise.all([listRepos(), getBoardPrefs()]);
+    all = repos;
+    const tracked = repos
+      .map((repo) => ({ repo, pref: resolvePref(prefs, repo.fullName) }))
+      .filter((r) => r.pref.tracked);
+    const priorities = new Map(tracked.map((r) => [r.repo.fullName, r.pref.priority]));
+    let overviews: RepoOverview[];
+    [overviews, coolify] = await Promise.all([getOverview(tracked.map((r) => r.repo)), getCoolifyState()]);
+    rows = overviews.map((o) => ({ ...o, priority: priorities.get(o.repo.fullName) ?? "normal" }));
   } catch (err) {
     if (!(err instanceof GithubNotConfiguredError)) logError("board", err);
     return (
@@ -54,7 +79,7 @@ export default async function BoardPage() {
     );
   }
 
-  if (rows.length === 0) {
+  if (all.length === 0) {
     const installUrl = await getAppInfo()
       .then((a) => a.installUrl)
       .catch(() => null);
@@ -79,111 +104,241 @@ export default async function BoardPage() {
     );
   }
 
-  rows.sort((a, b) => HEALTH_SORT[a.health.level] - HEALTH_SORT[b.health.level] || a.repo.fullName.localeCompare(b.repo.fullName));
-  const count = (level: RepoOverview["health"]["level"]) => rows.filter((r) => r.health.level === level).length;
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="No repositories on the board"
+        actions={
+          <Link href="/repositories" className="pb-btn pb-btn-primary">
+            Choose repositories
+          </Link>
+        }
+      >
+        All {all.length} repositories the GitHub App can see are ignored. Pick the ones you want Patchboard to check.
+      </EmptyState>
+    );
+  }
+
+  const counts = Object.fromEntries(FILTERS.map((f) => [f, 0])) as Record<Filter, number>;
+  for (const r of rows) {
+    counts.all++;
+    counts[r.health.level]++;
+  }
+
+  const needle = query.toLowerCase();
+  const visible = rows
+    .filter((r) => filter === "all" || r.health.level === filter)
+    .filter((r) => !needle || r.repo.fullName.toLowerCase().includes(needle))
+    .sort(
+      (a, b) =>
+        PRIORITY_SORT[a.priority] - PRIORITY_SORT[b.priority] ||
+        HEALTH_SORT[a.health.level] - HEALTH_SORT[b.health.level] ||
+        a.repo.fullName.localeCompare(b.repo.fullName),
+    );
+
+  const groups = PRIORITIES.map((p) => ({ priority: p, rows: visible.filter((r) => r.priority === p) })).filter(
+    (g) => g.rows.length > 0,
+  );
+  const showGroups = rows.some((r) => r.priority !== "normal");
+  const showOwner = new Set(rows.map((r) => r.repo.owner.toLowerCase())).size > 1;
+  const oldest = rows.reduce((min, r) => (r.fetchedAt < min ? r.fetchedAt : min), rows[0].fetchedAt);
+  const ignored = all.length - rows.length;
+  const columns = coolify.enabled ? 7 : 6;
+
+  const href = (next: { status?: Filter; q?: string }) => {
+    const sp = new URLSearchParams();
+    const s = next.status ?? filter;
+    const q = next.q ?? query;
+    if (s !== "all") sp.set("status", s);
+    if (q) sp.set("q", q);
+    const str = sp.toString();
+    return str ? `/?${str}` : "/";
+  };
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Your repositories</h1>
-          <p className="mt-1 text-fg-muted">Security alerts, update PRs and CI for every repo, worst first.</p>
+          <h1 className="text-xl font-semibold tracking-tight">Board</h1>
+          <p className="mt-1 text-xs text-fg-subtle">
+            {rows.length} tracked
+            {ignored > 0 ? (
+              <>
+                {" · "}
+                <Link href="/repositories" className="hover:text-fg hover:underline">
+                  {ignored} ignored
+                </Link>
+              </>
+            ) : null}
+            {" · "}
+            <span title="GitHub data is kept for a few minutes. Refresh loads it again.">
+              updated {relativeTime(oldest)}
+            </span>
+          </p>
         </div>
-        <RefreshButton />
+        <div className="flex items-center gap-2">
+          <Link href="/repositories" className="pb-btn pb-btn-ghost">
+            Manage repositories
+          </Link>
+          <RefreshButton />
+        </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Repositories" value={rows.length} icon={<GridIcon size={18} />} tone="text-accent" />
-        <Stat label="Security risk" value={count("risk")} icon={<ShieldAlertIcon size={18} />} tone="text-risk" />
-        <Stat label="Needs attention" value={count("attention")} icon={<AlertTriangleIcon size={18} />} tone="text-warn" />
-        <Stat label="Healthy" value={count("healthy")} icon={<CheckCircleIcon size={18} />} tone="text-ok" />
-      </dl>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Filter by status" className="flex flex-wrap gap-1">
+          {FILTERS.filter((f) => f === "all" || counts[f] > 0 || f === filter).map((f) => {
+            const active = f === filter;
+            return (
+              <Link
+                key={f}
+                href={href({ status: f })}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[0.8125rem] transition-colors ${
+                  active
+                    ? "border-border-strong bg-surface text-fg"
+                    : "border-transparent text-fg-muted hover:bg-surface-muted hover:text-fg"
+                }`}
+              >
+                {f === "all" ? null : healthIcon(f as HealthLevel, 13)}
+                {f === "all" ? "All" : HEALTH_META[f as HealthLevel].label}
+                <span className="tabular text-fg-subtle">{counts[f]}</span>
+              </Link>
+            );
+          })}
+        </nav>
+        <form method="get" action="/" role="search" className="relative">
+          {filter !== "all" ? <input type="hidden" name="status" value={filter} /> : null}
+          <SearchIcon size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
+          <label htmlFor="board-search" className="sr-only">
+            Search repositories
+          </label>
+          <input
+            id="board-search"
+            name="q"
+            type="search"
+            defaultValue={query}
+            placeholder="Search repositories"
+            className="pb-input w-60 pl-8"
+            maxLength={100}
+          />
+        </form>
+      </div>
 
       {coolify.enabled && coolify.error ? (
-        <p className="text-sm text-fg-muted" role="status">
+        <p className="text-xs text-fg-muted" role="status">
           Coolify: {coolify.error}
         </p>
       ) : null}
 
-      <div className="pb-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] text-left">
-            <caption className="sr-only">Repositories sorted by health, most urgent first</caption>
-            <thead className="border-b border-border bg-surface-muted text-xs font-semibold uppercase tracking-wide text-fg-muted">
+      <div className="overflow-x-auto rounded-card border border-border bg-surface">
+        <table className="pb-table w-full min-w-[60rem]">
+          <caption className="sr-only">
+            Tracked repositories{showGroups ? ", grouped by priority" : ""}, most urgent first
+          </caption>
+          <thead className="border-b border-border">
+            <tr>
+              <th scope="col" className="py-2.5 pl-4 pr-3">Repository</th>
+              <th scope="col" className="px-3 py-2.5">Status</th>
+              <th scope="col" className="px-3 py-2.5">Security alerts</th>
+              <th scope="col" className="px-3 py-2.5">Update PRs</th>
+              <th scope="col" className="px-3 py-2.5">
+                <span title="GitHub Actions and other CI checks on the latest commit of the default branch">Checks</span>
+              </th>
+              <th scope="col" className="px-3 py-2.5">Last update merged</th>
+              {coolify.enabled ? <th scope="col" className="py-2.5 pl-3 pr-4">Deployment</th> : null}
+            </tr>
+          </thead>
+          {groups.length === 0 ? (
+            <tbody>
               <tr>
-                <th scope="col" className="px-5 py-3">Repository</th>
-                <th scope="col" className="px-4 py-3">Health</th>
-                <th scope="col" className="px-4 py-3">Security alerts</th>
-                <th scope="col" className="px-4 py-3">Update PRs</th>
-                <th scope="col" className="px-4 py-3">CI (default branch)</th>
-                <th scope="col" className="px-4 py-3">Last update merged</th>
-                {coolify.enabled ? <th scope="col" className="px-4 py-3">Deployment</th> : null}
+                <td colSpan={columns} className="px-4 py-10 text-center text-fg-muted">
+                  No repositories match.{" "}
+                  <Link href="/" className="pb-link">
+                    Clear filters
+                  </Link>
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((row) => (
-                <tr key={row.repo.fullName} className="align-top transition-colors hover:bg-surface-muted/60">
-                  <th scope="row" className="px-5 py-4 font-normal">
-                    <Link
-                      href={`/repos/${row.repo.owner}/${row.repo.name}`}
-                      className="font-semibold text-fg hover:text-accent hover:underline"
-                    >
-                      <span className="text-fg-muted">{row.repo.owner}/</span>
-                      {row.repo.name}
-                    </Link>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-fg-subtle">
-                      <span>{row.repo.isPrivate ? "Private" : "Public"}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{row.repo.defaultBranch}</span>
-                      <a
-                        href={row.repo.htmlUrl}
-                        className="inline-flex items-center hover:text-fg"
-                        aria-label={`Open ${row.repo.fullName} on GitHub`}
-                        rel="noreferrer"
-                      >
-                        <ExternalLinkIcon size={12} />
-                      </a>
-                    </div>
-                  </th>
-                  <td className="max-w-[16rem] px-4 py-4">
-                    <HealthBadge level={row.health.level} />
-                    <p className="mt-1.5 text-xs leading-snug text-fg-muted">{row.health.reason}</p>
-                  </td>
-                  <td className="px-4 py-4">
-                    <AlertsCell alerts={row.alerts} />
-                  </td>
-                  <td className="px-4 py-4">
-                    <UpdatesCell updates={row.updates} />
-                  </td>
-                  <td className="px-4 py-4">
-                    <CiCell ci={row.ci} />
-                  </td>
-                  <td className="px-4 py-4">
-                    <LastMergedCell lastMerged={row.lastMerged} />
-                  </td>
-                  {coolify.enabled ? (
-                    <td className="px-4 py-4">
-                      <DeploymentCell apps={appsForRepo(coolify, row.repo.fullName)} />
-                    </td>
-                  ) : null}
-                </tr>
-              ))}
             </tbody>
-          </table>
-        </div>
+          ) : (
+            groups.map((g) => (
+              <tbody key={g.priority} className="divide-y divide-border">
+                {showGroups ? (
+                  <tr className="bg-surface-muted/60">
+                    <th scope="colgroup" colSpan={columns} className="py-1.5 pl-4 text-left text-xs font-medium text-fg-muted">
+                      {PRIORITY_LABEL[g.priority]} priority
+                      <span className="ml-1.5 tabular text-fg-subtle">{g.rows.length}</span>
+                    </th>
+                  </tr>
+                ) : null}
+                {g.rows.map((row) => (
+                  <BoardRow key={row.repo.fullName} row={row} showOwner={showOwner} coolify={coolify} />
+                ))}
+              </tbody>
+            ))
+          )}
+        </table>
       </div>
+
+      <p className="text-xs text-fg-subtle">
+        <span className="text-fg-muted">Checks</span> are the CI results (GitHub Actions and similar) on each
+        repository&apos;s default branch, not deployments. Data from GitHub is reused for a few minutes; Refresh loads
+        it again.
+      </p>
     </div>
   );
 }
 
-function Stat({ label, value, icon, tone }: { label: string; value: number; icon: React.ReactNode; tone: string }) {
+function BoardRow({ row, showOwner, coolify }: { row: Row; showOwner: boolean; coolify: CoolifyState }) {
+  const { repo, health } = row;
+  const allIssues = [health.reason, ...health.others].join("\n");
   return (
-    <div className="pb-card flex items-center gap-3 p-4">
-      <span className={`flex size-9 items-center justify-center rounded-md bg-surface-muted ${tone}`}>{icon}</span>
-      <div>
-        <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-        <dd className="text-xl font-bold tabular-nums">{value}</dd>
-      </div>
-    </div>
+    <tr className="transition-colors hover:bg-surface-muted/50">
+      <th scope="row" className="py-2.5 pl-4 pr-3 text-left font-normal">
+        <span className="inline-flex items-center gap-1.5">
+          {row.priority === "high" ? (
+            <ArrowUpIcon size={13} className="shrink-0 text-fg-muted" aria-label="High priority" aria-hidden={false} role="img" />
+          ) : row.priority === "low" ? (
+            <ArrowDownIcon size={13} className="shrink-0 text-fg-subtle" aria-label="Low priority" aria-hidden={false} role="img" />
+          ) : null}
+          <Link href={`/repos/${repo.owner}/${repo.name}`} className="whitespace-nowrap font-medium text-fg hover:underline">
+            {showOwner ? <span className="font-normal text-fg-muted">{repo.owner}/</span> : null}
+            {repo.name}
+          </Link>
+          {repo.isPrivate ? (
+            <LockIcon size={12} className="shrink-0 text-fg-subtle" aria-label="Private" aria-hidden={false} role="img" />
+          ) : null}
+        </span>
+      </th>
+      <td className="max-w-[20rem] px-3 py-2.5">
+        <HealthStatus level={health.level} />
+        <p className="mt-0.5 truncate text-xs text-fg-muted" title={allIssues}>
+          {health.reason}
+          {health.others.length > 0 ? (
+            <span className="text-fg-subtle">
+              {" "}
+              +{health.others.length}
+              <span className="sr-only"> more: {health.others.join("; ")}</span>
+            </span>
+          ) : null}
+        </p>
+      </td>
+      <td className="px-3 py-2.5">
+        <AlertsCell alerts={row.alerts} />
+      </td>
+      <td className="px-3 py-2.5">
+        <UpdatesCell updates={row.updates} />
+      </td>
+      <td className="px-3 py-2.5">
+        <CiCell ci={row.ci} branch={repo.defaultBranch} />
+      </td>
+      <td className="px-3 py-2.5">
+        <LastMergedCell lastMerged={row.lastMerged} />
+      </td>
+      {coolify.enabled ? (
+        <td className="py-2.5 pl-3 pr-4">
+          <DeploymentCell apps={appsForRepo(coolify, repo.fullName)} />
+        </td>
+      ) : null}
+    </tr>
   );
 }

@@ -1,10 +1,31 @@
 import { daysSince, formatDays, relativeTime } from "@/lib/format";
-import { SEVERITIES, type AlertsSummary, type CiSummary } from "@/lib/github/types";
+import { SEVERITIES, type AlertsSummary, type CiSummary, type Severity } from "@/lib/github/types";
 import type { RepoOverview } from "@/lib/github/repo-data";
 import { StatusText } from "./status";
 
+/** Shown when a cell has nothing to report. Quieter than a sentence. */
+function Nothing({ label }: { label: string }) {
+  return (
+    <span className="text-fg-subtle" title={label}>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+const SEVERITY_TEXT: Record<Severity, string> = {
+  critical: "text-risk",
+  high: "text-risk",
+  medium: "text-warn",
+  low: "text-fg-subtle",
+};
+
+/**
+ * One line: the two most severe groups by name ("11 critical, 25 high"), the
+ * rest folded into "+26 lower". Shape + word, never color alone.
+ */
 export function AlertsCell({ alerts }: { alerts: AlertsSummary }) {
-  if (alerts.state === "disabled") return <StatusText state="warn">Alerts turned off</StatusText>;
+  if (alerts.state === "disabled") return <StatusText state="warn">Turned off</StatusText>;
   if (alerts.state === "error") {
     return (
       <span title={alerts.message}>
@@ -12,46 +33,53 @@ export function AlertsCell({ alerts }: { alerts: AlertsSummary }) {
       </span>
     );
   }
-  if (alerts.total === 0) return <StatusText state="ok">None open</StatusText>;
-  const parts = SEVERITIES.filter((s) => alerts.counts[s] > 0);
+  if (alerts.total === 0) return <Nothing label="No open alerts" />;
+  const present = SEVERITIES.filter((s) => alerts.counts[s] > 0);
+  const shown = present.slice(0, 2);
+  const rest = present.slice(2).reduce((n, s) => n + alerts.counts[s], 0);
+  const full = present.map((s) => `${alerts.counts[s]} ${s}`).join(", ");
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label={`${alerts.total} open security alerts`}>
-      {parts.map((s) => (
-        <li key={s} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <SeverityDot severity={s} />
-          <span className="font-semibold tabular-nums">{alerts.counts[s]}</span>
-          <span className="text-fg-muted">{s}</span>
-        </li>
-      ))}
-    </ul>
+    <span className="inline-flex items-center gap-2 whitespace-nowrap" title={full}>
+      <span className="sr-only">{`${alerts.total} open: ${full}`}</span>
+      <span aria-hidden="true" className="inline-flex items-center gap-2">
+        {shown.map((s) => (
+          <span key={s} className="inline-flex items-center gap-1">
+            <SeverityMark severity={s} />
+            <span className="font-medium text-fg">{alerts.counts[s]}</span>
+            <span className="text-fg-muted">{s}</span>
+          </span>
+        ))}
+        {rest > 0 ? <span className="text-fg-subtle">+{rest} lower</span> : null}
+      </span>
+    </span>
   );
 }
 
-/** Shape + color, so severity is readable without color too. */
-function SeverityDot({ severity }: { severity: (typeof SEVERITIES)[number] }) {
-  const cls = {
-    critical: "bg-risk rounded-[2px] rotate-45",
-    high: "bg-risk rounded-full",
-    medium: "bg-warn rounded-full",
-    low: "bg-neutral rounded-full",
-  }[severity];
-  return <span aria-hidden="true" className={`inline-block size-2 ${cls}`} />;
+/** Critical is a diamond, the rest are dots: readable without color. */
+function SeverityMark({ severity }: { severity: Severity }) {
+  const shape = severity === "critical" ? "rotate-45 rounded-[1px]" : "rounded-full";
+  return <span aria-hidden="true" className={`inline-block size-1.5 bg-current ${shape} ${SEVERITY_TEXT[severity]}`} />;
 }
 
-export function CiCell({ ci }: { ci: CiSummary }) {
+export function CiCell({ ci, branch }: { ci: CiSummary; branch?: string }) {
+  const on = branch ? ` on ${branch}` : "";
   switch (ci.state) {
     case "passing":
-      return <StatusText state="ok">Passing</StatusText>;
+      return (
+        <span title={`All checks passed${on}`}>
+          <StatusText state="ok">Passing</StatusText>
+        </span>
+      );
     case "failing":
       return (
-        <span title={ci.failingNames.join(", ")}>
+        <span title={`Failing${on}: ${ci.failingNames.join(", ")}`}>
           <StatusText state="fail">Failing</StatusText>
         </span>
       );
     case "pending":
       return <StatusText state="pending">Running</StatusText>;
     case "none":
-      return <StatusText state="none">No checks</StatusText>;
+      return <span className="whitespace-nowrap text-fg-subtle" title={`No checks run${on}`}>Not set up</span>;
     default:
       return (
         <span title={ci.message}>
@@ -69,23 +97,30 @@ export function UpdatesCell({ updates }: { updates: RepoOverview["updates"] }) {
       </span>
     );
   }
-  if (updates.open === 0) return <span className="whitespace-nowrap text-sm text-fg-muted">None open</span>;
+  if (updates.open === 0) return <Nothing label="No open update PRs" />;
+  const age = updates.oldestCreatedAt ? formatDays(daysSince(updates.oldestCreatedAt)) : null;
   return (
-    <div className="whitespace-nowrap text-sm">
-      <span className="font-semibold tabular-nums">{updates.open}</span> open
-      {updates.oldestCreatedAt ? (
-        <div className={`text-xs ${updates.stale > 0 ? "text-warn" : "text-fg-subtle"}`}>
-          oldest {formatDays(daysSince(updates.oldestCreatedAt))}
-        </div>
+    <span className="whitespace-nowrap">
+      <span className="font-medium">{updates.open}</span> <span className="text-fg-muted">open</span>
+      {age ? (
+        <span className={updates.stale > 0 ? "text-warn" : "text-fg-subtle"} title="Age of the oldest open update PR">
+          {" "}
+          · {age === "today" ? "new" : age}
+        </span>
       ) : null}
-    </div>
+    </span>
   );
 }
 
 export function LastMergedCell({ lastMerged }: { lastMerged: RepoOverview["lastMerged"] }) {
-  if (!lastMerged) return <span className="whitespace-nowrap text-sm text-fg-subtle">None recently</span>;
+  if (!lastMerged) return <Nothing label="No update merged recently" />;
   return (
-    <a href={lastMerged.htmlUrl} className="whitespace-nowrap text-sm text-fg-muted hover:text-fg" title={lastMerged.title} rel="noreferrer">
+    <a
+      href={lastMerged.htmlUrl}
+      className="whitespace-nowrap text-fg-muted hover:text-fg hover:underline"
+      title={lastMerged.title}
+      rel="noreferrer"
+    >
       {relativeTime(lastMerged.mergedAt)}
     </a>
   );

@@ -3,27 +3,39 @@ import { relativeTime } from "@/lib/format";
 import { ExternalLinkIcon, RocketIcon } from "./icons";
 import { Badge, StatusText } from "./status";
 
-/** Board cell: the latest deployment of the app(s) built from this repo. */
+const TONE_STATE = { ok: "ok", attention: "warn", risk: "fail", neutral: "pending" } as const;
+
+/** Board cell: the latest deployment of the app built from this repo, on one line. */
 export function DeploymentCell({ apps }: { apps: CoolifyApp[] }) {
-  if (apps.length === 0) return <span className="text-sm text-fg-subtle">Not on Coolify</span>;
+  if (apps.length === 0) {
+    return (
+      <span className="text-fg-subtle" title="No Coolify app is built from this repository">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Not on Coolify</span>
+      </span>
+    );
+  }
+  const [app] = apps;
+  const more = apps.length > 1 ? <span className="text-fg-subtle"> +{apps.length - 1}</span> : null;
+  if (!app.latest) {
+    return (
+      <span className="whitespace-nowrap text-fg-subtle">
+        No deploys yet{more}
+      </span>
+    );
+  }
   return (
-    <ul className="space-y-1.5">
-      {apps.slice(0, 2).map((app) => (
-        <li key={app.uuid} className="text-sm">
-          {app.latest ? (
-            <a href={app.latest.logsUrl} className="group inline-flex flex-col" rel="noreferrer" title={`Open ${app.name} logs in Coolify`}>
-              <Badge tone={app.latest.tone}>{app.latest.label}</Badge>
-              <span className="mt-0.5 text-xs text-fg-subtle group-hover:text-fg">
-                {app.name} · {relativeTime(app.latest.createdAt)}
-              </span>
-            </a>
-          ) : (
-            <span className="text-xs text-fg-subtle">{app.name}: no deployments yet</span>
-          )}
-        </li>
-      ))}
-      {apps.length > 2 ? <li className="text-xs text-fg-subtle">+{apps.length - 2} more</li> : null}
-    </ul>
+    <span className="whitespace-nowrap">
+      <a
+        href={app.latest.logsUrl}
+        className="hover:underline"
+        rel="noreferrer"
+        title={`${app.name} · ${relativeTime(app.latest.createdAt)} · open logs in Coolify`}
+      >
+        <StatusText state={TONE_STATE[app.latest.tone]}>{app.latest.label}</StatusText>
+      </a>
+      {more}
+    </span>
   );
 }
 

@@ -22,7 +22,7 @@ const TONE_CLASSES: Record<Tone, string> = {
   neutral: "bg-neutral-soft text-neutral-strong",
 };
 
-const TONE_ICON: Record<Tone, (p: { size?: number }) => ReactNode> = {
+const TONE_ICON: Record<Tone, (p: { size?: number; className?: string }) => ReactNode> = {
   ok: CheckCircleIcon,
   attention: AlertTriangleIcon,
   risk: ShieldAlertIcon,
@@ -43,9 +43,9 @@ export function Badge({
   const ToneIcon = TONE_ICON[tone];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${TONE_CLASSES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${TONE_CLASSES[tone]} ${className}`}
     >
-      {icon ?? <ToneIcon size={14} />}
+      {icon ?? <ToneIcon size={13} />}
       {children}
     </span>
   );
@@ -61,6 +61,31 @@ export const HEALTH_META: Record<HealthLevel, { tone: Tone; label: string }> = {
 export function HealthBadge({ level }: { level: HealthLevel }) {
   const meta = HEALTH_META[level];
   return <Badge tone={meta.tone}>{meta.label}</Badge>;
+}
+
+const TONE_TEXT: Record<Tone, string> = {
+  ok: "text-ok",
+  attention: "text-warn",
+  risk: "text-risk",
+  neutral: "text-fg-subtle",
+};
+
+/** Health for dense tables: status-colored icon, plain label. */
+export function HealthStatus({ level }: { level: HealthLevel }) {
+  const meta = HEALTH_META[level];
+  const Icon = TONE_ICON[meta.tone];
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-fg">
+      <Icon size={15} className={`shrink-0 ${TONE_TEXT[meta.tone]}`} />
+      {meta.label}
+    </span>
+  );
+}
+
+export function healthIcon(level: HealthLevel, size = 14) {
+  const meta = HEALTH_META[level];
+  const Icon = TONE_ICON[meta.tone];
+  return <Icon size={size} className={`shrink-0 ${TONE_TEXT[meta.tone]}`} />;
 }
 
 const SEVERITY_TONE: Record<Severity, Tone> = {
@@ -95,8 +120,8 @@ export function StatusText({
     unknown: { Icon: HelpCircleIcon, cls: "text-fg-subtle" },
   }[state];
   return (
-    <span className="inline-flex items-center gap-1.5 text-sm">
-      <map.Icon size={16} className={`shrink-0 ${map.cls}`} />
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <map.Icon size={15} className={`shrink-0 ${map.cls}`} />
       <span className="text-fg">{children}</span>
     </span>
   );

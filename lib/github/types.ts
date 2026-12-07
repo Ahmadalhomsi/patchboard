@@ -53,6 +53,7 @@ export type UpdatePr = {
 export type MergedUpdate = { number: number; title: string; htmlUrl: string; mergedAt: string };
 
 export type HealthLevel = "healthy" | "attention" | "risk" | "unknown";
-export type Health = { level: HealthLevel; reason: string };
+/** One headline reason (the worst issue) plus the other issues, in order. */
+export type Health = { level: HealthLevel; reason: string; others: string[] };
 
 export type Tone = "ok" | "attention" | "risk" | "neutral";
