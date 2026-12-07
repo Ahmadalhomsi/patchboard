@@ -244,6 +244,8 @@ const trees = new Map();
 
 /** PR comments by "repo#number". api#3 already had a rebase asked for, which didn't help. */
 const comments = {
+  // Like mapos.com#2: Dependabot never reacted to the recreate.
+  "api#4": [{ id: 3, body: "@dependabot recreate", user: { login: "me" }, created_at: ago(0, 1), reactions: { "+1": 0 } }],
   "api#3": [
     { id: 1, body: "@dependabot rebase", user: { login: "me" }, created_at: ago(0, 2) },
     {

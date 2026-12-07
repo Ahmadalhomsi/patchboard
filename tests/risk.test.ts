@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyUpdatePr, compareUpdateType, detectBot, explainAlert, explainUpdate } from "@/lib/github/risk";
+import { classifyUpdatePr, compareUpdateType, detectBot, explainAlert, explainUpdate, extractUpdates } from "@/lib/github/risk";
 
 const pr = (title: string, extra: Partial<{ headRef: string; labels: string[]; body: string }> = {}) => ({
   title,
@@ -126,5 +126,21 @@ describe("classifyUpdatePr: Dependabot groups", () => {
   it("is a security fix when it updates a package with an open alert", () => {
     expect(classifyUpdatePr(grouped, new Set(["axios"])).kind).toBe("security");
     expect(classifyUpdatePr(grouped, new Set(["lodash"])).kind).toBe("runtime");
+  });
+});
+
+describe("extractUpdates", () => {
+  it("reads exact versions from Dependabot groups and titles", () => {
+    expect(
+      extractUpdates(
+        "Bump the npm_and_yarn group across 1 directory with 2 updates",
+        "Updates `next` from 16.2.12 to 16.3.6\n\nUpdates `@img/sharp` from 0.34.5 to 0.35.5\n",
+      ),
+    ).toEqual([
+      { name: "next", from: "16.2.12", to: "16.3.6" },
+      { name: "@img/sharp", from: "0.34.5", to: "0.35.5" },
+    ]);
+    expect(extractUpdates("Bump fastify from 5.4.0 to 5.5.0", "")).toEqual([{ name: "fastify", from: "5.4.0", to: "5.5.0" }]);
+    expect(extractUpdates("Update dependency next to v17", "")).toEqual([]);
   });
 });

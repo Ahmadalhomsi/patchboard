@@ -48,11 +48,26 @@ export function explainAlert(
 export type UpdateType = "major" | "minor" | "patch" | "unknown";
 export type UpdateKind = "security" | "major" | "lockfile" | "ci" | "dev" | "runtime" | "unknown";
 
+export type PackageUpdate = { name: string; from: string; to: string };
+
 export type UpdateClassification = {
   kind: UpdateKind;
   updateType: UpdateType;
   packages: string[];
+  /** Exact version changes, when the PR says them (Dependabot titles and groups). */
+  updates: PackageUpdate[];
 };
+
+/** "Bump next from 16.2.12 to 16.3.6" and Dependabot group lines, as exact versions. */
+export function extractUpdates(title: string, body: string): PackageUpdate[] {
+  const out: PackageUpdate[] = [];
+  for (const m of body.matchAll(DEPENDABOT_GROUP_LINE)) out.push({ name: m[1], from: m[2], to: m[3] });
+  if (out.length === 0) {
+    const t = title.match(/bump\s+(@?[\w.-]+(?:\/[\w.-]+)?)\s+from\s+v?(\S+)\s+to\s+v?(\S+)/i);
+    if (t) out.push({ name: t[1], from: t[2], to: t[3] });
+  }
+  return out;
+}
 
 const DEV_TOOL_PATTERNS: RegExp[] = [
   /^typescript$/,
@@ -200,7 +215,7 @@ export function classifyUpdatePr(
   else if (packages.length > 0 || updateType !== "unknown") kind = "runtime";
   else kind = "unknown";
 
-  return { kind, updateType, packages };
+  return { kind, updateType, packages, updates: extractUpdates(title, body) };
 }
 
 export function explainUpdate(c: UpdateClassification): Explanation {

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { askBotAction } from "@/app/(app)/repos/[owner]/[repo]/actions";
 import { relativeTime } from "@/lib/format";
+import type { PackageUpdate } from "@/lib/github/risk";
 import {
   DEPENDABOT_REBASE_DAYS,
   unsavedCommits,
@@ -28,6 +29,8 @@ type Props = {
   ageDays: number;
   /** Commits someone else added to the bot's branch. */
   foreign: PrCommit[];
+  /** The exact version changes in this PR, when known. */
+  updates: PackageUpdate[];
   /** Dependabot needs GITHUB_USER_TOKEN; Renovate works through the App. */
   oneClick: boolean;
 };
@@ -36,7 +39,7 @@ type Props = {
  * A guided fix for an update PR that can't merge because it's out of date.
  * One obvious next step at a time: Fix → wait → Start over → fix on GitHub.
  */
-export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, foreign, oneClick }: Props) {
+export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, foreign, updates, oneClick }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +109,8 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
             throws away this PR&apos;s branch and builds it again from scratch, with the same updates.
           </p>
         )
+      ) : ask && !ask.seen ? (
+        <NotResponding name={name} baseRef={baseRef} updates={updates} />
       ) : (
         <p className="flex items-start gap-1.5 text-fg">
           <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
@@ -250,6 +255,51 @@ function EditedExplanation({
           </>
         )}
       </p>
+    </div>
+  );
+}
+
+/**
+ * The bot ignored both "rebase" and "recreate". Asking again won't help, so
+ * show the way out that doesn't need it: make the same update yourself.
+ */
+function NotResponding({ name, baseRef, updates }: { name: string; baseRef: string; updates: PackageUpdate[] }) {
+  const pnpm = `pnpm up ${updates.map((u) => `${u.name}@${u.to}`).join(" ")}`;
+  const npm = `npm install ${updates.map((u) => `${u.name}@${u.to}`).join(" ")}`;
+  return (
+    <div className="space-y-2 text-fg">
+      <p className="flex items-start gap-1.5">
+        <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
+        <span>
+          {name} isn&apos;t responding to requests on this PR, so asking again won&apos;t help. The way out that always
+          works: make the same update on {baseRef} yourself. The alerts it fixes then close by themselves, and {name}{" "}
+          usually closes this PR too (if it doesn&apos;t within a day, close it on GitHub).
+        </span>
+      </p>
+      {updates.length > 0 ? (
+        <div className="space-y-1.5 pl-6">
+          <p className="text-fg-muted">
+            This PR updates{" "}
+            {updates.map((u, i) => (
+              <span key={u.name}>
+                {i > 0 ? (i === updates.length - 1 ? " and " : ", ") : null}
+                <code className="font-mono text-[0.9em]">{u.name}</code> to {u.to}
+              </span>
+            ))}
+            . In the project, on {baseRef}, run:
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <CopyCommand command={pnpm} />
+            <span className="text-xs text-fg-subtle">or, with npm:</span>
+            <CopyCommand command={npm} />
+          </div>
+          <p className="text-fg-muted">Check that the app still builds, then commit and push.</p>
+        </div>
+      ) : (
+        <p className="pl-6 text-fg-muted">
+          Open the PR to see which packages it updates, update them to those versions on {baseRef}, and push.
+        </p>
+      )}
     </div>
   );
 }

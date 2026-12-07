@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- When Dependabot ignores both rebase and recreate, the repo page says so and shows the way out that always works: the exact `pnpm up` / `npm install` command to make the same update yourself.
+
 - Bot PRs that someone else committed to are no longer treated as updates: Patchboard won't merge them (checked again on the server), lists the extra commits with whether each is already on the base branch, and guides you to Start over safely.
 
 - Repository page: update PRs and Onboard repo now come before the security alerts list, so the controls are at the top.
