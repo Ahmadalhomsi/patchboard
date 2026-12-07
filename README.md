@@ -54,7 +54,8 @@ confirmation that tells you exactly what will happen first.
 
 **Built to be trusted**
 - Google sign-in with an email allowlist. Everyone else is rejected.
-- GitHub access through your own **GitHub App** with minimal permissions, not a personal token.
+- GitHub access through your own **GitHub App** with minimal permissions, not a personal token, created for you
+  in three clicks from the Setup page.
 - Every write action re-checks your session, validates input, is rate-limited, and is written to an **Activity**
   log (who, what, repo, when, result) *before* it runs.
 - Strict per-request Content-Security-Policy, secure cookies, CSRF protection, security headers.
@@ -69,7 +70,7 @@ confirmation that tells you exactly what will happen first.
 
 - [Quick start](#quick-start)
 - [Deploy on Coolify](#deploy-on-coolify)
-- [GitHub App setup](#github-app-setup)
+- [Connect GitHub](#connect-github)
 - [Google OAuth setup](#google-oauth-setup)
 - [Configuration](#configuration)
 - [Local development](#local-development)
@@ -78,7 +79,8 @@ confirmation that tells you exactly what will happen first.
 
 ## Quick start
 
-Requirements: Docker with Compose, a [GitHub App](#github-app-setup) and a [Google OAuth client](#google-oauth-setup).
+Requirements: Docker with Compose and a [Google OAuth client](#google-oauth-setup). GitHub is connected from
+inside Patchboard in three clicks (see [Connect GitHub](#connect-github)).
 
 ```bash
 git clone https://github.com/Ahmadalhomsi/patchboard.git
@@ -89,7 +91,8 @@ docker compose up -d --build
 
 Open <http://localhost:3000> and sign in with an email listed in `ALLOWED_EMAILS`.
 Database migrations run automatically when the container starts.
-Not sure something is set up right? Open the **Setup** page: it checks every setting and every GitHub App permission.
+Then open **Setup** and click **Create GitHub App** to connect GitHub. The Setup page also checks every
+setting and every GitHub App permission.
 
 ## Deploy on Coolify
 
@@ -111,16 +114,16 @@ Patchboard deploys from this Git repository with only environment variables to s
    | `AUTH_TRUST_HOST` | `true` |
    | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | from [Google OAuth setup](#google-oauth-setup) |
    | `ALLOWED_EMAILS` | `you@example.com` |
-   | `GITHUB_APP_ID` | from [GitHub App setup](#github-app-setup) |
-   | `GITHUB_APP_PRIVATE_KEY` | the `.pem` file, base64-encoded on one line |
 
-   No build-time variables are needed; everything is read at runtime.
+   No GitHub variables are needed: you connect GitHub from the Setup page after the first deploy.
+   No build-time variables are needed either; everything is read at runtime.
 6. **Health check.** The image has a built-in `HEALTHCHECK` on `/api/health`. If you configure Coolify's own
    health check, use path `/api/health`, port `3000`.
 7. **Deploy.** The container applies database migrations, then starts. Watch the logs for
    `All migrations have been successfully applied.`
 8. **Finish Google setup.** Make sure `https://patchboard.example.com/api/auth/callback/google` is an authorized
    redirect URI in your Google OAuth client.
+9. **Connect GitHub.** Sign in, open **Setup** and click **Create GitHub App** ([details](#connect-github)).
 
 **Optional, show deployments:** in Coolify go to **Keys & Tokens → API tokens**, create a token with read access
 (make sure the API is enabled in Coolify's settings), then set `COOLIFY_URL` (e.g. `https://coolify.example.com`)
@@ -129,42 +132,64 @@ and `COOLIFY_API_TOKEN` on Patchboard and redeploy.
 > Prefer Docker Compose? Coolify can also deploy `docker-compose.yml` with the Docker Compose build pack. The
 > Dockerfile route above, with a Coolify-managed database, is simpler to back up and upgrade.
 
-## GitHub App setup
+## Connect GitHub
 
-Patchboard talks to GitHub through a GitHub App that **you** create and own. It only sees the repositories you
-install it on.
+Patchboard talks to GitHub through a GitHub App that **you** own. It only sees the repositories you install it
+on. You don't have to create it by hand:
+
+1. Sign in to Patchboard and open **Setup**.
+2. Choose **My personal account** or **An organization** (you must be an org owner) and click
+   **Create GitHub App**. GitHub opens with everything already filled in: the name, the minimal permissions
+   below, no webhooks, and private to you. You can rename it there.
+3. Click **Create GitHub App** on GitHub. GitHub sends the App's ID and private key straight back to Patchboard,
+   which stores the key encrypted in its database. There's nothing to copy or paste.
+4. GitHub then asks where to install the App: pick **All repositories** or **Only select repositories** and click
+   **Install**. You land back on Setup, and your repositories are on the board.
+
+This uses GitHub's official [App manifest flow](https://docs.github.com/apps/sharing-github-apps/registering-a-github-app-from-a-manifest),
+the same way tools like Coolify connect to GitHub. To add repositories later, use **Install on more repos** on
+the Setup page. **Disconnect** makes Patchboard forget the App; delete the App on GitHub if you no longer need it.
+
+The App gets these **repository permissions** (everything else stays *No access*):
+
+| Permission | Access | Why |
+| --- | --- | --- |
+| Contents | **Read and write** | read config files, merge PRs, create the onboarding branch |
+| Pull requests | **Read and write** | list update PRs, merge them, open the onboarding PR |
+| Checks | **Read-only** | CI status of the default branch and each PR |
+| Dependabot alerts | **Read-only** | open security alerts and their severity |
+| Metadata | **Read-only** | always required by GitHub |
+| Workflows | **Read and write** | only so **Onboard repo** can add the CI workflow file. GitHub requires this permission for any change under `.github/workflows/`. You may remove it; Patchboard then shows you the CI file to add by hand. |
+
+> The private key is encrypted with a key derived from `AUTH_SECRET`. If you change `AUTH_SECRET`, Patchboard
+> can't read the stored key anymore: click **Disconnect** on Setup and connect again.
+
+> Also enable **Dependabot alerts** on each repo (Settings → Code security), and install the
+> [Renovate GitHub App](https://github.com/apps/renovate) on repos you onboard.
+
+<details>
+<summary><strong>Prefer environment variables? (manual setup)</strong></summary>
+
+If `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are set, Patchboard uses them instead of the stored App.
 
 1. Go to **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
    (for an organization: **Org settings → Developer settings → GitHub Apps**).
-2. **GitHub App name:** anything unique, e.g. `Patchboard (your-name)`. **Homepage URL:** your Patchboard URL.
-3. **Webhook:** uncheck **Active**. Patchboard doesn't use webhooks.
-4. Leave **Callback URL** empty and **Request user authorization (OAuth) during installation** unchecked.
-5. **Repository permissions** (everything else stays *No access*):
-
-   | Permission | Access | Why |
-   | --- | --- | --- |
-   | Contents | **Read and write** | read config files, merge PRs, create the onboarding branch |
-   | Pull requests | **Read and write** | list update PRs, merge them, open the onboarding PR |
-   | Checks | **Read-only** | CI status of the default branch and each PR |
-   | Dependabot alerts | **Read-only** | open security alerts and their severity |
-   | Metadata | **Read-only** | always required by GitHub |
-   | Workflows | Read and write (*optional*) | only so **Onboard repo** can add the CI workflow file. GitHub requires this permission for any change under `.github/workflows/`. Without it, Patchboard adds everything else and shows you the CI file to add by hand. |
-
-6. **Where can this GitHub App be installed?** **Only on this account.**
-7. Click **Create GitHub App**. Note the **App ID** at the top of the page → `GITHUB_APP_ID`.
-8. Scroll to **Private keys → Generate a private key**. A `.pem` file downloads. Encode it on one line:
+2. **GitHub App name:** anything unique. **Homepage URL:** your Patchboard URL.
+3. **Webhook:** uncheck **Active**. Leave **Callback URL** empty.
+4. Set the **repository permissions** from the table above. **Where can this GitHub App be installed?** Only on this account.
+5. Click **Create GitHub App**. The **App ID** at the top of the page → `GITHUB_APP_ID`.
+6. **Private keys → Generate a private key**, then encode the downloaded `.pem` on one line:
    ```bash
    base64 -w0 your-app.private-key.pem                 # Linux
    base64 -i your-app.private-key.pem | tr -d '\n'     # macOS
    ```
-   Put the result in `GITHUB_APP_PRIVATE_KEY`. (Pasting the PEM with `\n` for line breaks also works.)
-9. **Install App** (left menu) → choose your account → **Only select repositories** or **All repositories**.
+   Put the result in `GITHUB_APP_PRIVATE_KEY`.
+7. **Install App** (left menu) → choose your account and repositories.
+
+</details>
 
 If you change permissions later, GitHub asks each installation to approve them. The Setup page tells you when
 an installation hasn't accepted them yet.
-
-> Also enable **Dependabot alerts** on each repo (Settings → Code security), and install the
-> [Renovate GitHub App](https://github.com/apps/renovate) on repos you onboard.
 
 ## Google OAuth setup
 
@@ -187,15 +212,15 @@ Everything is configured with environment variables. [`.env.example`](.env.examp
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | yes | | PostgreSQL connection string (stores only the activity log). |
-| `AUTH_SECRET` | yes | | 32+ random characters used to encrypt session cookies. `openssl rand -base64 32` |
+| `DATABASE_URL` | yes | | PostgreSQL connection string (stores the activity log and the connected GitHub App). |
+| `AUTH_SECRET` | yes | | 32+ random characters; encrypts session cookies and the stored GitHub App key. `openssl rand -base64 32` |
 | `AUTH_GOOGLE_ID` | yes | | Google OAuth client ID. |
 | `AUTH_GOOGLE_SECRET` | yes | | Google OAuth client secret. |
 | `ALLOWED_EMAILS` | yes | | Comma-separated Google emails allowed to sign in. Empty = nobody. |
 | `AUTH_URL` | recommended | from request | Public URL, e.g. `https://patchboard.example.com`. |
 | `AUTH_TRUST_HOST` | behind a proxy | | `true` to trust `X-Forwarded-*` headers (Coolify, Traefik, nginx, Docker). |
-| `GITHUB_APP_ID` | yes | | Numeric GitHub App ID. |
-| `GITHUB_APP_PRIVATE_KEY` | yes | | App private key: PEM (with `\n`) or base64 of the `.pem` file. |
+| `GITHUB_APP_ID` | no | | Only for [manual setup](#connect-github); leave empty to connect from the Setup page. Numeric App ID. |
+| `GITHUB_APP_PRIVATE_KEY` | no | | Only for manual setup. App private key: PEM (with `\n`) or base64 of the `.pem` file. |
 | `GITHUB_ALLOWED_OWNERS` | no | all | Only show installations owned by these GitHub accounts/orgs. |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub Enterprise Server API URL, e.g. `https://github.example.com/api/v3`. |
 | `COOLIFY_URL` | no | | Coolify base URL. Enables the deployments integration with the token below. |
@@ -238,7 +263,7 @@ every text color still meets WCAG AA contrast in both themes.
 
 **Does Patchboard store my code or GitHub data?**
 No. It reads from GitHub on demand and caches results in memory for a few minutes. The database holds only the
-activity log.
+activity log and, if you used one-click setup, the GitHub App's ID and encrypted private key.
 
 **Will it ever push to my default branch?**
 No. Onboarding always creates a new `patchboard/onboarding-*` branch and opens a pull request. The only way

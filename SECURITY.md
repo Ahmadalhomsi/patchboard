@@ -43,6 +43,9 @@ ignore the documented setup (for example running without HTTPS).
 - Sign-in with Google only, limited to the emails in `ALLOWED_EMAILS`; the allowlist is checked on every request.
 - Encrypted, httpOnly session cookies (`Secure` on HTTPS); no OAuth tokens are stored in the session.
 - GitHub access through a GitHub App with minimal permissions; tokens are short-lived and stay on the server.
+- One-click GitHub setup is protected by a random, single-use state value in an httpOnly cookie. The App's
+  private key is stored encrypted (AES-256-GCM, key derived from `AUTH_SECRET`). The OAuth client secret and
+  webhook secret GitHub also returns are discarded.
 - Every write action re-checks the session and request origin, validates its input, is rate-limited, and is
   written to the audit log **before** it runs. If the audit log can't be written, the action doesn't run.
 - Merges are only allowed when all checks passed and GitHub reports the PR as cleanly mergeable, and only for the

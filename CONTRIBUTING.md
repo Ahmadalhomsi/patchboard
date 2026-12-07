@@ -24,17 +24,16 @@ state. Merging and onboarding work in memory.
 node scripts/mock-api.mjs
 ```
 
-Then set in `.env`:
+Then set in `.env` (leave `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` empty):
 
 ```bash
 GITHUB_API_URL=http://127.0.0.1:4010
-GITHUB_APP_ID=1
-# any RSA key works with the mock:
-#   openssl genrsa 2048 | base64 -w0
-GITHUB_APP_PRIVATE_KEY=...
 COOLIFY_URL=http://127.0.0.1:4010
 COOLIFY_API_TOKEN=mock-coolify-token
 ```
+
+Open **Setup** and click **Create GitHub App**: the mock plays GitHub's part of the one-click flow (create the
+App, return its key, install it), so you can test the whole setup without a GitHub account.
 
 Set `MOCK_NO_WORKFLOWS=1` when starting the mock to simulate an App without the *Workflows* permission.
 

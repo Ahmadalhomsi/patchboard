@@ -6,6 +6,14 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **One-click GitHub setup:** on the Setup page, **Create GitHub App** opens GitHub with the App pre-filled
+  (minimal permissions, no webhooks, private). GitHub returns the App's key directly to Patchboard, which stores
+  it encrypted, then takes you to install it. No more copying App IDs and private keys.
+  `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` still work and take precedence.
+- **Disconnect** on the Setup page to forget a connected App (audited).
+
 ## [0.1.0] - 2026-12-07
 
 ### Added
