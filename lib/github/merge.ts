@@ -3,7 +3,7 @@ import { invalidate } from "@/lib/cache";
 import { UserFacingError } from "@/lib/write-action";
 import { installationOctokit, type RepoInfo } from "./app";
 import { allChecksPassed, summarizeCheckRuns } from "./health";
-import { mergeReadiness } from "./merge-rules";
+import { isBotCommit, mergeReadiness } from "./merge-rules";
 import { detectBot } from "./risk";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,6 +37,11 @@ export async function mergeUpdatePr(
     );
   }
 
+  // A bot PR someone else committed to is no longer "just an update".
+  const commits = await octokit.paginate("GET /repos/{owner}/{repo}/pulls/{pull_number}/commits", { ...params, per_page: 100 });
+  const bot = detectBot(pr.user?.login ?? "", pr.head.ref, pr.head.repo?.full_name, repo.fullName);
+  const foreign = commits.filter((c) => !isBotCommit(bot ?? "other", c.author?.login, c.commit.author?.name)).length;
+
   const runs = await octokit.paginate("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
     owner: repo.owner,
     repo: repo.name,
@@ -49,6 +54,7 @@ export async function mergeUpdatePr(
     draft: Boolean(pr.draft),
     checks: summarizeCheckRuns(simplified),
     mergeableState: pr.mergeable_state,
+    foreignCommits: foreign,
   });
   if (!readiness.canMerge || !allChecksPassed(simplified)) {
     throw new UserFacingError(`Not merged: ${readiness.reason}`);

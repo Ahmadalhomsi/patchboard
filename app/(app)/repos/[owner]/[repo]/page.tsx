@@ -376,6 +376,7 @@ function UpdateItem({
           step={pr.stuck.step}
           ask={pr.stuck.ask}
           ageDays={daysSince(pr.createdAt)}
+          foreign={pr.foreignCommits}
           oneClick={pr.bot === "renovate" || Boolean(getGithubUserToken())}
         />
       ) : null}

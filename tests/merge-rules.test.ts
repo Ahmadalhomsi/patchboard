@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { latestBotAsk, mergeReadiness, stuckStep, tickRenovateRebase } from "@/lib/github/merge-rules";
+import {
+  isBotCommit,
+  latestBotAsk,
+  mergeReadiness,
+  stuckStep,
+  tickRenovateRebase,
+  unsavedCommits,
+  type PrCommit,
+} from "@/lib/github/merge-rules";
 import type { CiSummary } from "@/lib/github/types";
 
 const passing: CiSummary = { state: "passing", total: 3, failing: 0, pending: 0, failingNames: [] };
@@ -79,5 +87,37 @@ describe("guided fix for stuck PRs", () => {
     expect(stuckStep("dependabot", { command: "recreate", at: at(0), reply: null, seen: true }, false, now)).toBe("manual");
     expect(stuckStep("renovate", null, false, now)).toBe("fix");
     expect(stuckStep("renovate", null, true, now)).toBe("waiting");
+  });
+});
+
+describe("bot PRs that someone else committed to", () => {
+  const now = new Date(Date.UTC(2026, 11, 7, 13, 0));
+  const minsAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
+
+  it("refuses to merge them, even with passing checks and a clean state", () => {
+    const r = mergeReadiness({ draft: false, checks: passing, mergeableState: "clean", foreignCommits: 4 });
+    expect(r).toMatchObject({ canMerge: false, stuck: "edited" });
+    expect(r.reason).toContain("4 commits");
+  });
+
+  it("tells the bot's commits from everyone else's", () => {
+    expect(isBotCommit("dependabot", "dependabot[bot]", "dependabot[bot]")).toBe(true);
+    expect(isBotCommit("dependabot", null, "dependabot[bot]")).toBe(true);
+    expect(isBotCommit("dependabot", "Ahmadalhomsi", "Ahmad")).toBe(false);
+    expect(isBotCommit("renovate", "renovate[bot]", null)).toBe(true);
+  });
+
+  it("only offers a recreate: a rebase is ignored on edited PRs", () => {
+    expect(stuckStep("dependabot", null, false, now, true)).toBe("edited");
+    expect(stuckStep("dependabot", { command: "rebase", at: minsAgo(60), reply: null, seen: false }, false, now, true)).toBe("edited");
+    expect(stuckStep("dependabot", { command: "recreate", at: minsAgo(5), reply: null, seen: true }, false, now, true)).toBe("waiting");
+    expect(stuckStep("dependabot", { command: "recreate", at: minsAgo(60), reply: null, seen: true }, false, now, true)).toBe("manual");
+  });
+
+  it("counts only real work that isn't on the base branch yet", () => {
+    const c = (sha: string, onBase: boolean | null, isMerge = false): PrCommit => ({
+      sha, message: sha, author: "me", htmlUrl: "", isMerge, onBase,
+    });
+    expect(unsavedCommits([c("a", true), c("b", false), c("m", false, true), c("d", null)]).map((x) => x.sha)).toEqual(["b", "d"]);
   });
 });

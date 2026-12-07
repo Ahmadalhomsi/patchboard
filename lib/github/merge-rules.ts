@@ -3,8 +3,12 @@ import type { CiSummary, UpdateBot } from "./types";
 export type MergeReadiness = {
   canMerge: boolean;
   reason: string;
-  /** Set when the bot has to rebuild the PR before it can merge. */
-  stuck?: "conflicts" | "behind";
+  /**
+   * Set when the bot has to rebuild the PR before it can merge. "edited":
+   * someone else pushed commits to the bot's branch, so it's no longer just an
+   * update; the bot stops rebasing it and Patchboard won't merge it.
+   */
+  stuck?: "conflicts" | "behind" | "edited";
 };
 
 /**
@@ -16,9 +20,18 @@ export function mergeReadiness(input: {
   draft: boolean;
   checks: CiSummary;
   mergeableState: string | null | undefined;
+  /** Commits on the PR that the bot didn't make. */
+  foreignCommits?: number;
 }): MergeReadiness {
-  const { draft, checks, mergeableState } = input;
+  const { draft, checks, mergeableState, foreignCommits = 0 } = input;
   if (draft) return { canMerge: false, reason: "This PR is a draft." };
+  if (foreignCommits > 0) {
+    return {
+      canMerge: false,
+      reason: `Has ${foreignCommits} commit${foreignCommits === 1 ? "" : "s"} from someone other than the bot, so Patchboard won't merge it.`,
+      stuck: "edited",
+    };
+  }
   if (checks.state === "error") {
     return { canMerge: false, reason: "Couldn't load this PR's checks, so it can't be verified." };
   }
@@ -140,18 +153,52 @@ export const BOT_WAIT_MINUTES = 15;
  * Where a stuck PR is in the "get the bot to fix it" flow:
  * fix → (waiting) → start-over (Dependabot only) → (waiting) → manual.
  */
-export type StuckStep = "fix" | "waiting" | "start-over" | "manual";
+export type StuckStep = "fix" | "waiting" | "start-over" | "manual" | "edited";
 
 export function stuckStep(
   bot: UpdateBot,
   ask: BotAsk | null,
   renovateAsked: boolean,
   now: Date = new Date(),
+  edited = false,
 ): StuckStep {
-  if (bot === "renovate") return renovateAsked ? "waiting" : "fix";
+  if (bot === "renovate") return renovateAsked ? "waiting" : edited ? "edited" : "fix";
   if (bot !== "dependabot") return "manual";
+  const minutes = ask ? (now.getTime() - new Date(ask.at).getTime()) / 60_000 : Infinity;
+  if (edited) {
+    // Only a recreate helps an edited PR; a rebase is ignored.
+    if (ask?.command !== "recreate") return "edited";
+    return minutes < BOT_WAIT_MINUTES ? "waiting" : "manual";
+  }
   if (!ask) return "fix";
-  const minutes = (now.getTime() - new Date(ask.at).getTime()) / 60_000;
   if (minutes < BOT_WAIT_MINUTES) return "waiting";
   return ask.command === "rebase" ? "start-over" : "manual";
+}
+
+/** A commit on an update PR, as Patchboard shows it when someone else added it. */
+export type PrCommit = {
+  sha: string;
+  message: string;
+  author: string;
+  htmlUrl: string;
+  isMerge: boolean;
+  /** Whether this exact commit is already on the PR's base branch (null = couldn't tell). */
+  onBase: boolean | null;
+};
+
+/** Whether a commit on a bot PR was made by the bot itself. */
+export function isBotCommit(bot: UpdateBot, authorLogin: string | null | undefined, authorName: string | null | undefined): boolean {
+  const who = `${authorLogin ?? ""} ${authorName ?? ""}`.toLowerCase();
+  if (bot === "dependabot") return who.includes("dependabot");
+  if (bot === "renovate") return who.includes("renovate");
+  return false;
+}
+
+/**
+ * Work that would disappear from the PR if the bot rebuilt it: commits by
+ * someone else that aren't on the base branch. Merge commits only join other
+ * commits, so they don't count.
+ */
+export function unsavedCommits(commits: PrCommit[]): PrCommit[] {
+  return commits.filter((c) => !c.isMerge && c.onBase !== true);
 }

@@ -80,6 +80,7 @@ const pr = (number, title, opts = {}) => ({
   mergeable: true,
   mergeable_state: opts.mergeableState ?? "clean",
   checks: opts.checks ?? "success",
+  commitList: opts.commits,
 });
 
 const renovateTable = (pkg, type, update, from, to) =>
@@ -114,6 +115,20 @@ const state = {
         days: 95,
         mergeableState: "dirty",
         body: "Bumps the npm_and_yarn group with 3 updates in the / directory: [axios](https://github.com/axios/axios), [braces](https://github.com/micromatch/braces) and [cookie](https://github.com/jshttp/cookie).\n\nUpdates `axios` from 1.6.0 to 1.7.4\n\nUpdates `braces` from 3.0.2 to 3.0.3\n\nUpdates `cookie` from 0.6.0 to 0.7.0\n",
+      }),
+      // Someone merged their own work into Dependabot's branch (like mapos.com#2).
+      pr(4, "Bump the npm_and_yarn group across 1 directory with 2 updates", {
+        author: "dependabot[bot]",
+        ref: "dependabot/npm_and_yarn/npm_and_yarn-9f8e7d",
+        days: 88,
+        mergeableState: "dirty",
+        body: "Updates `next` from 16.2.12 to 16.3.6\n\nUpdates `sharp` from 0.34.5 to 0.35.5\n",
+        commits: [
+          { sha: "a".repeat(40), message: "Bump the npm_and_yarn group across 1 directory with 2 updates", author: "dependabot[bot]" },
+          { sha: "b".repeat(40), message: "Add an AI readiness check script", author: "claude", onBase: true },
+          { sha: "c".repeat(40), message: "Make the site readable for search engines", author: "claude", onBase: false },
+          { sha: "d".repeat(40), message: "Merge pull request #3 from acme/claude/feature", author: "acme-owner", parents: 2 },
+        ],
       }),
       // Someone already asked for a rebase two hours ago, and it didn't help.
       pr(3, "Bump undici from 6.19.0 to 6.21.1", {
@@ -381,6 +396,26 @@ const server = http.createServer(async (req, res) => {
   if ((q = rest.match(/^\/pulls\/(\d+)$/))) {
     const found = s.pulls.find((x) => x.number === Number(q[1]));
     return found ? json(res, 200, found) : json(res, 404, { message: "Not Found" });
+  }
+  if ((q = rest.match(/^\/pulls\/(\d+)\/commits$/))) {
+    const found = s.pulls.find((x) => x.number === Number(q[1]));
+    if (!found) return json(res, 404, { message: "Not Found" });
+    const list = found.commitList ?? [{ sha: found.head.sha, message: found.title, author: found.user.login }];
+    return json(
+      res,
+      200,
+      list.map((c) => ({
+        sha: c.sha,
+        html_url: `https://github.com/acme/${r[1]}/commit/${c.sha}`,
+        author: { login: c.author },
+        commit: { message: c.message, author: { name: c.author } },
+        parents: Array.from({ length: c.parents ?? 1 }, () => ({ sha: sha() })),
+      })),
+    );
+  }
+  if ((q = rest.match(/^\/compare\/[^.]+\.\.\.([0-9a-f]{40})$/))) {
+    const commit = s.pulls.flatMap((x) => x.commitList ?? []).find((c) => c.sha === q[1]);
+    return json(res, 200, { status: commit?.onBase ? "behind" : "diverged" });
   }
   if ((q = rest.match(/^\/pulls\/(\d+)\/merge$/)) && req.method === "PUT") {
     const b = await body(req);

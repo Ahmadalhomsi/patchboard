@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- Bot PRs that someone else committed to are no longer treated as updates: Patchboard won't merge them (checked again on the server), lists the extra commits with whether each is already on the base branch, and guides you to Start over safely.
+
 - Repository page: update PRs and Onboard repo now come before the security alerts list, so the controls are at the top.
 - Stuck update PRs (conflicts, or behind their branch) get a guided fix: **Fix this PR**, then **Start over** if that didn't help, then Dependabot's reply. Renovate works through the App; Dependabot needs the new optional `GITHUB_USER_TOKEN` (it ignores commands from Apps), which the Setup page tests.
 - Dependabot grouped updates are read properly, and count as security fixes when they update a package with an open alert.

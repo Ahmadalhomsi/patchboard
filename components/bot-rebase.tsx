@@ -4,10 +4,17 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { askBotAction } from "@/app/(app)/repos/[owner]/[repo]/actions";
 import { relativeTime } from "@/lib/format";
-import { DEPENDABOT_REBASE_DAYS, type BotAsk, type BotCommand, type StuckStep } from "@/lib/github/merge-rules";
+import {
+  DEPENDABOT_REBASE_DAYS,
+  unsavedCommits,
+  type BotAsk,
+  type BotCommand,
+  type PrCommit,
+  type StuckStep,
+} from "@/lib/github/merge-rules";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyCommand } from "./copy-command";
-import { AlertTriangleIcon, ClockIcon, ExternalLinkIcon, RefreshIcon } from "./icons";
+import { AlertTriangleIcon, CheckCircleIcon, ClockIcon, ExternalLinkIcon, RefreshIcon } from "./icons";
 
 type Props = {
   owner: string;
@@ -19,6 +26,8 @@ type Props = {
   step: StuckStep;
   ask: BotAsk | null;
   ageDays: number;
+  /** Commits someone else added to the bot's branch. */
+  foreign: PrCommit[];
   /** Dependabot needs GITHUB_USER_TOKEN; Renovate works through the App. */
   oneClick: boolean;
 };
@@ -27,7 +36,7 @@ type Props = {
  * A guided fix for an update PR that can't merge because it's out of date.
  * One obvious next step at a time: Fix → wait → Start over → fix on GitHub.
  */
-export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, oneClick }: Props) {
+export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, foreign, oneClick }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -50,12 +59,16 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
 
   // Never picked up: ask again rather than escalating to a recreate.
   const ignored = step === "start-over" && ask !== null && !ask.seen;
-  const command: BotCommand = step === "start-over" && !ignored ? "recreate" : "rebase";
+  const command: BotCommand =
+    (step === "start-over" && !ignored) || (step === "edited" && bot === "dependabot") ? "recreate" : "rebase";
+  const unsaved = unsavedCommits(foreign);
   const busyLabel = pending ? "Asking…" : sent ? "Asked" : null;
 
   return (
     <div className="mt-3 rounded-md bg-surface-muted p-3 text-sm">
-      {step === "fix" ? (
+      {step === "edited" ? (
+        <EditedExplanation name={name} baseRef={baseRef} foreign={foreign} unsaved={unsaved.length} />
+      ) : step === "fix" ? (
         <>
           <p className="text-fg">
             {baseRef} changed after this PR was made, so it has to be rebuilt before it can merge. {name} does that for
@@ -111,7 +124,7 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {step === "fix" || step === "start-over" ? (
+        {step === "fix" || step === "start-over" || step === "edited" ? (
           oneClick ? (
             <button
               type="button"
@@ -120,7 +133,16 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
               onClick={() => (command === "recreate" ? setConfirmStartOver(true) : ask_("rebase"))}
             >
               <RefreshIcon size={14} />
-              {busyLabel ?? (command === "recreate" ? "Start over" : ignored ? "Try again" : "Fix this PR")}
+              {busyLabel ??
+                (step === "edited"
+                  ? unsaved.length > 0
+                    ? "Start over anyway"
+                    : "Start over"
+                  : command === "recreate"
+                    ? "Start over"
+                    : ignored
+                      ? "Try again"
+                      : "Fix this PR")}
             </button>
           ) : (
             <CopyCommand command={`@dependabot ${command}`} />
@@ -131,7 +153,7 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
         </a>
       </div>
 
-      {!oneClick && (step === "fix" || step === "start-over") ? (
+      {!oneClick && (step === "fix" || step === "start-over" || step === "edited") ? (
         <p className="mt-2 text-xs text-fg-subtle">
           Copy this, paste it as a comment on the PR, and press Refresh here after a few minutes. For a one-click button
           instead, add <code className="font-mono">GITHUB_USER_TOKEN</code> (see Setup).
@@ -146,17 +168,88 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
 
       <ConfirmDialog
         open={confirmStartOver}
-        title="Start this PR over?"
+        title={`Start PR #${number} over?`}
         confirmLabel="Start over"
         busy={pending}
         onConfirm={() => ask_("recreate")}
         onClose={() => setConfirmStartOver(false)}
       >
-        <p className="text-sm text-fg-muted">
-          Dependabot rebuilds PR #{number} from scratch with the same updates. Nothing changes on {baseRef}. Only
-          edits someone made to this PR by hand would be lost.
-        </p>
+        <div className="space-y-2 text-sm text-fg-muted">
+          <p>
+            Dependabot rebuilds the PR from scratch with only its updates. Nothing changes on {baseRef}.
+          </p>
+          {unsaved.length > 0 ? (
+            <p className="text-fg">
+              {unsaved.length} commit{unsaved.length === 1 ? "" : "s"} on this PR {unsaved.length === 1 ? "isn't" : "aren't"}{" "}
+              on {baseRef}, and will no longer be in the PR. {unsaved.length === 1 ? "It still exists" : "They still exist"} on
+              GitHub (and on any branch that has {unsaved.length === 1 ? "it" : "them"}), but make sure you don&apos;t need{" "}
+              {unsaved.length === 1 ? "it" : "them"} here first.
+            </p>
+          ) : foreign.length > 0 ? (
+            <p>The commits someone added are already on {baseRef}, so nothing is lost.</p>
+          ) : (
+            <p>Only edits someone made to this PR by hand would be lost.</p>
+          )}
+        </div>
       </ConfirmDialog>
+    </div>
+  );
+}
+
+function EditedExplanation({
+  name,
+  baseRef,
+  foreign,
+  unsaved,
+}: {
+  name: string;
+  baseRef: string;
+  foreign: PrCommit[];
+  unsaved: number;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="flex items-start gap-1.5 text-fg">
+        <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
+        <span>
+          Someone pushed {foreign.length} commit{foreign.length === 1 ? "" : "s"} to {name}&apos;s branch, so this PR is no
+          longer just a dependency update. {name} won&apos;t rebase it anymore, and merging it would also put those
+          changes on {baseRef}.
+        </span>
+      </p>
+      <ul className="space-y-1 pl-6">
+        {foreign.map((c) => (
+          <li key={c.sha} className="flex flex-wrap items-baseline gap-x-2">
+            <a href={c.htmlUrl} className="font-mono text-xs text-fg-subtle hover:underline" rel="noreferrer">
+              {c.sha.slice(0, 7)}
+            </a>
+            <span className={c.isMerge ? "text-fg-subtle" : "text-fg"}>{c.message}</span>
+            {c.isMerge ? null : c.onBase ? (
+              <span className="inline-flex items-center gap-1 text-xs text-ok">
+                <CheckCircleIcon size={12} /> on {baseRef}
+              </span>
+            ) : (
+              <span className="text-xs text-warn">{c.onBase === false ? `not on ${baseRef}` : "couldn't check"}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="text-fg">
+        {unsaved === 0 ? (
+          <>
+            These changes are already on {baseRef}. <strong className="font-semibold">Start over</strong>: {name}{" "}
+            rebuilds the PR with only its updates, and nothing is lost.
+          </>
+        ) : (
+          <>
+            {unsaved} of these {unsaved === 1 ? "isn't" : "aren't"} on {baseRef}. If you still want{" "}
+            {unsaved === 1 ? "it" : "them"}, get {unsaved === 1 ? "it" : "them"} onto {baseRef} first (for example,
+            open a pull request from the branch they came from into {baseRef}). Then start over: {name} rebuilds the PR
+            with only its updates. (If you merged that work another way, for example squashed, it&apos;s safe to start
+            over now.)
+          </>
+        )}
+      </p>
     </div>
   );
 }

@@ -304,6 +304,10 @@ The bot has to rebuild it. Under that PR, Patchboard walks you through it one st
    updates.
 3. If that fails too, Patchboard shows Dependabot's reply and links to the PR, which usually says why.
 
+If someone pushed their own commits to the bot's branch (for example by merging another PR into it), the bot won't
+rebase it anymore, and Patchboard won't merge it, since that would also ship those changes. Patchboard lists those
+commits and whether each is already on your default branch; once they are (or you don't need them), **Start over**.
+
 Renovate works out of the box. Dependabot only takes commands from people, not from GitHub Apps, so for its buttons
 set `GITHUB_USER_TOKEN` where Patchboard runs (in Coolify, not only in a local `.env`): on GitHub, **Settings →
 Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**, choose your repositories

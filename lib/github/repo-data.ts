@@ -6,12 +6,14 @@ import { installationOctokit, listRepos, type InstallationOctokit, type RepoInfo
 import { toFriendlyError } from "./errors";
 import { computeHealth, isStale, normalizeSeverity, summarizeAlerts, summarizeCheckRuns } from "./health";
 import {
+  isBotCommit,
   latestBotAsk,
   mergeReadiness,
   stuckStep,
   tickRenovateRebase,
   type BotAsk,
   type MergeReadiness,
+  type PrCommit,
   type StuckStep,
 } from "./merge-rules";
 import { RENOVATE_CONFIG_PATHS } from "./onboarding-files";
@@ -308,7 +310,46 @@ export type UpdatePrView = UpdatePr & {
   readiness: MergeReadiness;
   /** For PRs that need rebuilding: where the guided fix is, and the last ask. */
   stuck: { step: StuckStep; ask: BotAsk | null } | null;
+  /** Commits on this bot PR that someone else made (empty for a normal update PR). */
+  foreignCommits: PrCommit[];
 };
+
+/** At most this many foreign commits are checked against the base branch. */
+const FOREIGN_COMMITS_CHECKED = 20;
+
+/** Commits on a bot PR that the bot didn't make, and whether each is already on the base branch. */
+export async function fetchForeignCommits(ctx: Ctx, pr: Pick<UpdatePr, "number" | "bot" | "baseRef">): Promise<PrCommit[]> {
+  const commits = await ctx.octokit.paginate("GET /repos/{owner}/{repo}/pulls/{pull_number}/commits", {
+    owner: ctx.repo.owner,
+    repo: ctx.repo.name,
+    pull_number: pr.number,
+    per_page: 100,
+  });
+  const foreign = commits.filter((c) => !isBotCommit(pr.bot, c.author?.login, c.commit.author?.name));
+  return mapLimit(foreign.slice(0, FOREIGN_COMMITS_CHECKED), 4, async (c) => {
+    let onBase: boolean | null = null;
+    try {
+      // "behind"/"identical": the commit is already in the base branch's history.
+      const { data } = await ctx.octokit.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
+        owner: ctx.repo.owner,
+        repo: ctx.repo.name,
+        basehead: `${pr.baseRef}...${c.sha}`,
+        per_page: 1,
+      });
+      onBase = data.status === "behind" || data.status === "identical";
+    } catch {
+      onBase = null;
+    }
+    return {
+      sha: c.sha,
+      message: c.commit.message.split("\n")[0] ?? "",
+      author: c.author?.login ?? c.commit.author?.name ?? "unknown",
+      htmlUrl: c.html_url,
+      isMerge: (c.parents?.length ?? 0) > 1,
+      onBase,
+    };
+  });
+}
 
 /** The last "@dependabot rebase/recreate" on a PR, so the page knows what was already tried. */
 async function fetchBotAsk(ctx: Ctx, number: number): Promise<BotAsk | null> {
@@ -340,7 +381,7 @@ export type RepoDetail = {
 async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[], alertPackages: ReadonlySet<string>): Promise<UpdatePrView[]> {
   return mapLimit(prs, 4, async (pr) => {
     const classification = classifyUpdatePr(pr, alertPackages);
-    const [checks, mergeableState] = await Promise.all([
+    const [checks, mergeableState, foreignCommits] = await Promise.all([
       fetchChecks(ctx, pr.headSha),
       ctx.octokit
         .request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
@@ -350,20 +391,32 @@ async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[], alertPackages: Reado
         })
         .then((r) => r.data.mergeable_state as string)
         .catch(() => null),
+      fetchForeignCommits(ctx, pr).catch(() => [] as PrCommit[]),
     ]);
-    const readiness = mergeReadiness({ draft: pr.draft, checks, mergeableState });
+    const readiness = mergeReadiness({ draft: pr.draft, checks, mergeableState, foreignCommits: foreignCommits.length });
     let stuck: UpdatePrView["stuck"] = null;
     if (readiness.stuck) {
       const ask = pr.bot === "dependabot" ? await fetchBotAsk(ctx, pr.number) : null;
-      stuck = { step: stuckStep(pr.bot, ask, tickRenovateRebase(pr.body) === "already"), ask };
+      const edited = readiness.stuck === "edited";
+      stuck = { step: stuckStep(pr.bot, ask, tickRenovateRebase(pr.body) === "already", new Date(), edited), ask };
     }
+    const n = foreignCommits.length;
+    const explanation: Explanation =
+      n > 0
+        ? {
+            tone: "attention",
+            headline: "Not just an update anymore",
+            detail: "Besides the dependency updates, this PR now carries other changes. See below for what to do.",
+          }
+        : explainUpdate(classification);
     return {
       ...pr,
       classification,
-      explanation: explainUpdate(classification),
+      explanation,
       checks,
       readiness,
       stuck,
+      foreignCommits,
     };
   });
 }
