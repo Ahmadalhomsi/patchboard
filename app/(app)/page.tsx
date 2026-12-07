@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DeploymentCell } from "@/components/deployments";
 import { EmptyState, ErrorPanel } from "@/components/empty-state";
-import { ArrowDownIcon, ArrowUpIcon, LockIcon, PlusIcon, SearchIcon } from "@/components/icons";
+import { ArrowDownIcon, ArrowUpIcon, LockIcon, PlusIcon, SearchIcon, ShieldAlertIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { AlertsCell, CiCell, LastMergedCell, UpdatesCell } from "@/components/repo-cells";
 import { HEALTH_META, HealthStatus, healthIcon } from "@/components/status";
@@ -13,7 +13,6 @@ import { getAppInfo, GithubNotConfiguredError, listRepos, type RepoInfo } from "
 import { toFriendlyError } from "@/lib/github/errors";
 import { HEALTH_SORT } from "@/lib/github/health";
 import { getOverview, type RepoOverview } from "@/lib/github/repo-data";
-import type { HealthLevel } from "@/lib/github/types";
 import { logError } from "@/lib/log";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_SORT, resolvePref, type Priority } from "@/lib/repo-prefs";
 import { getBoardPrefs } from "@/lib/repo-settings";
@@ -21,10 +20,25 @@ import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Board" };
 
-const FILTERS = ["all", "risk", "attention", "unknown", "healthy"] as const;
+const FILTERS = ["all", "critical", "risk", "attention", "unknown", "healthy"] as const;
 type Filter = (typeof FILTERS)[number];
 
 type Row = RepoOverview & { priority: Priority };
+
+const criticalOf = (r: RepoOverview) => (r.alerts.state === "ok" ? r.alerts.counts.critical : 0);
+const highOf = (r: RepoOverview) => (r.alerts.state === "ok" ? r.alerts.counts.high : 0);
+
+/** Critical alerts and the repo is a security risk (critical/high in production): the row is highlighted. */
+const isCriticalRisk = (r: RepoOverview) => criticalOf(r) > 0 && r.health.level === "risk";
+
+function filterLabel(f: Filter) {
+  if (f === "all") return { icon: null, label: "All" };
+  if (f === "critical") {
+    // The diamond is the "critical" mark used across the board.
+    return { icon: <span aria-hidden="true" className="inline-block size-2 rotate-45 rounded-[1px] bg-risk" />, label: "Critical" };
+  }
+  return { icon: healthIcon(f, 13), label: HEALTH_META[f].label };
+}
 
 function one(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -123,16 +137,22 @@ export default async function BoardPage({ searchParams }: PageProps<"/">) {
   for (const r of rows) {
     counts.all++;
     counts[r.health.level]++;
+    if (criticalOf(r) > 0) counts.critical++;
   }
+  const criticalRows = rows
+    .filter(isCriticalRisk)
+    .sort((a, b) => criticalOf(b) - criticalOf(a) || a.repo.fullName.localeCompare(b.repo.fullName));
 
   const needle = query.toLowerCase();
   const visible = rows
-    .filter((r) => filter === "all" || r.health.level === filter)
+    .filter((r) => filter === "all" || (filter === "critical" ? criticalOf(r) > 0 : r.health.level === filter))
     .filter((r) => !needle || r.repo.fullName.toLowerCase().includes(needle))
     .sort(
       (a, b) =>
         PRIORITY_SORT[a.priority] - PRIORITY_SORT[b.priority] ||
         HEALTH_SORT[a.health.level] - HEALTH_SORT[b.health.level] ||
+        criticalOf(b) - criticalOf(a) ||
+        highOf(b) - highOf(a) ||
         a.repo.fullName.localeCompare(b.repo.fullName),
     );
 
@@ -199,8 +219,8 @@ export default async function BoardPage({ searchParams }: PageProps<"/">) {
                     : "border-transparent text-fg-muted hover:bg-surface-muted hover:text-fg"
                 }`}
               >
-                {f === "all" ? null : healthIcon(f as HealthLevel, 13)}
-                {f === "all" ? "All" : HEALTH_META[f as HealthLevel].label}
+                {filterLabel(f).icon}
+                {filterLabel(f).label}
                 <span className="tabular text-fg-subtle">{counts[f]}</span>
               </Link>
             );
@@ -223,6 +243,37 @@ export default async function BoardPage({ searchParams }: PageProps<"/">) {
           />
         </form>
       </div>
+
+      {criticalRows.length > 0 ? (
+        <section
+          aria-label="Critical vulnerabilities"
+          className="flex flex-wrap items-start gap-x-4 gap-y-2 rounded-card border border-risk/30 bg-risk-soft px-4 py-3 text-risk-strong"
+        >
+          <ShieldAlertIcon size={18} className="mt-0.5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              Critical vulnerabilities in production code: {criticalRows.length}{" "}
+              {criticalRows.length === 1 ? "repository" : "repositories"}. Fix these first.
+            </p>
+            <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              {criticalRows.slice(0, 8).map((r) => (
+                <li key={r.repo.fullName}>
+                  <Link href={`/repos/${r.repo.owner}/${r.repo.name}`} className="underline underline-offset-2 hover:no-underline">
+                    {r.repo.name}
+                  </Link>{" "}
+                  <span className="tabular opacity-80">· {criticalOf(r)} critical</span>
+                </li>
+              ))}
+              {criticalRows.length > 8 ? <li className="opacity-80">+{criticalRows.length - 8} more</li> : null}
+            </ul>
+          </div>
+          {filter !== "critical" ? (
+            <Link href={href({ status: "critical" })} className="pb-btn pb-btn-secondary pb-btn-sm self-center">
+              Show only these
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
 
       {coolify.enabled && coolify.error ? (
         <p className="text-xs text-fg-muted" role="status">
@@ -291,8 +342,9 @@ export default async function BoardPage({ searchParams }: PageProps<"/">) {
 function BoardRow({ row, showOwner, coolify }: { row: Row; showOwner: boolean; coolify: CoolifyState }) {
   const { repo, health } = row;
   const allIssues = [health.reason, ...health.others].join("\n");
+  const critical = isCriticalRisk(row);
   return (
-    <tr className="transition-colors hover:bg-surface-muted/50">
+    <tr className={`transition-colors ${critical ? "bg-risk-soft/45 hover:bg-risk-soft/75" : "hover:bg-surface-muted/50"}`}>
       <th scope="row" className="py-2.5 pl-4 pr-3 text-left font-normal">
         <span className="inline-flex items-center gap-1.5">
           {row.priority === "high" ? (

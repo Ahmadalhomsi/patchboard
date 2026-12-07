@@ -42,13 +42,20 @@ export function AlertsCell({ alerts }: { alerts: AlertsSummary }) {
     <span className="inline-flex items-center gap-2 whitespace-nowrap" title={full}>
       <span className="sr-only">{`${alerts.total} open: ${full}`}</span>
       <span aria-hidden="true" className="inline-flex items-center gap-2">
-        {shown.map((s) => (
-          <span key={s} className="inline-flex items-center gap-1">
-            <SeverityMark severity={s} />
-            <span className="font-medium text-fg">{alerts.counts[s]}</span>
-            <span className="text-fg-muted">{s}</span>
-          </span>
-        ))}
+        {shown.map((s) =>
+          s === "critical" ? (
+            // Critical stands out: solid chip, still with the word.
+            <span key={s} className="inline-flex items-center gap-1 rounded-sm bg-risk px-1.5 font-semibold text-surface">
+              {alerts.counts[s]} critical
+            </span>
+          ) : (
+            <span key={s} className="inline-flex items-center gap-1">
+              <SeverityMark severity={s} />
+              <span className="font-medium text-fg">{alerts.counts[s]}</span>
+              <span className="text-fg-muted">{s}</span>
+            </span>
+          ),
+        )}
         {rest > 0 ? <span className="text-fg-subtle">+{rest} lower</span> : null}
       </span>
     </span>

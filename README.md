@@ -34,7 +34,8 @@ confirmation that tells you exactly what will happen first.
 **Overview (read-only)**
 - One table for every repo: open security alerts by severity, open Renovate/Dependabot PRs, CI checks on the
   default branch, the last merged update, and a **status** (healthy / needs attention / security risk) with a
-  one-line reason. Filter by status or search by name.
+  one-line reason. Filter by status or search by name. Repositories with **critical** alerts in production are
+  highlighted and listed in a banner, so you fix those first.
 - **Choose what you track.** On the **Repositories** page, take unused repositories off the board (they aren't
   checked at all, so the board loads faster), set **High / Normal / Low** priority, and decide whether new
   repositories show up automatically. Bulk actions include *Ignore inactive* (no push in 6 months).

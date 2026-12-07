@@ -12,6 +12,7 @@ import { Badge, HealthBadge, SeverityBadge, StatusText } from "@/components/stat
 import { CiCell, LastMergedCell } from "@/components/repo-cells";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
 import { relativeTime } from "@/lib/format";
+import { getGithubWebUrl } from "@/lib/config";
 import { findRepo } from "@/lib/github/app";
 import { toFriendlyError } from "@/lib/github/errors";
 import { branchProtectionHelp } from "@/lib/github/onboarding-files";
@@ -220,8 +221,13 @@ function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: st
             <a href={settingsUrl} className="pb-link" rel="noreferrer">
               repository&apos;s security settings
             </a>
-            ; GitHub then opens a pull request for each fixable alert. Or use <em>Onboard repo</em> below and install the
-            Renovate app: Renovate opens security fixes too, and keeps every other dependency up to date.
+            ; GitHub then opens a pull request for each fixable alert. To turn it on for all your repositories at once,
+            use{" "}
+            <a href={`${getGithubWebUrl()}/settings/security_analysis`} className="pb-link" rel="noreferrer">
+              your account&apos;s security settings
+            </a>{" "}
+            (<em>Enable all</em>). Or use <em>Onboard repo</em> below and install the Renovate app: Renovate opens
+            security fixes too, and keeps every other dependency up to date.
           </span>
         </li>
         <li>

@@ -41,6 +41,7 @@ const PAIRS: [string, string][] = [
   ["ok", "surface-muted"],
   ["warn", "surface-muted"],
   ["risk", "surface-muted"],
+  ["surface", "risk"],
   ["ok-strong", "ok-soft"],
   ["warn-strong", "warn-soft"],
   ["risk-strong", "risk-soft"],

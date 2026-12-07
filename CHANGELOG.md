@@ -19,6 +19,8 @@ All notable changes to Patchboard are documented here. The format follows
 - **Board filters:** filter by status, search by name; high-priority repositories come first, grouped.
 - The board shows how fresh its data is ("updated 2 minutes ago").
 - **How to fix these** guide above the security alerts on each repo page.
+- **Critical first:** repositories with critical alerts in production get a highlighted row, a banner above the
+  board listing them, and a **Critical** filter; critical counts show as a solid chip.
 
 ### Changed
 
