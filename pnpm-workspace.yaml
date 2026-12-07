@@ -1,3 +1,8 @@
+# Dependency build scripts are blocked by default; only these are allowed to run.
 allowBuilds:
+  # Downloads the schema engine used by `prisma migrate`.
+  "@prisma/engines": true
+  prisma: true
+  # Prebuilt binaries are used; no native build needed.
   sharp: false
   unrs-resolver: false
