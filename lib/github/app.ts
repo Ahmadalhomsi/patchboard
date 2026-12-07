@@ -1,7 +1,7 @@
 import "server-only";
 import { App, Octokit } from "octokit";
-import { cached } from "@/lib/cache";
-import { getGithubConfig, getSettings } from "@/lib/config";
+import { cached, invalidate } from "@/lib/cache";
+import { getGithubConfig, getSettings, resetGithubConfig } from "@/lib/config";
 import { logWarn } from "@/lib/log";
 
 export type InstallationOctokit = InstanceType<typeof Octokit>;
@@ -61,7 +61,7 @@ const PatchboardOctokit = Octokit.defaults({
   },
 });
 
-const globalForApp = globalThis as unknown as { __patchboardApp?: App };
+const globalForApp = globalThis as unknown as { __patchboardApp?: { key: string; app: App } };
 
 export class GithubNotConfiguredError extends Error {
   constructor(public readonly problems: string[]) {
@@ -70,22 +70,31 @@ export class GithubNotConfiguredError extends Error {
   }
 }
 
-export function githubApp(): App {
-  if (globalForApp.__patchboardApp) return globalForApp.__patchboardApp;
-  const config = getGithubConfig();
+/** Forget the current App client and cached GitHub data (after connect/disconnect). */
+export function resetGithubApp(): void {
+  globalForApp.__patchboardApp = undefined;
+  resetGithubConfig();
+  invalidate("gh:");
+}
+
+export async function githubApp(): Promise<App> {
+  const config = await getGithubConfig();
   if (!config.ok) throw new GithubNotConfiguredError(config.problems);
-  globalForApp.__patchboardApp = new App({
+  const key = `${config.source}:${config.appId}:${config.apiUrl ?? ""}`;
+  if (globalForApp.__patchboardApp?.key === key) return globalForApp.__patchboardApp.app;
+  const app = new App({
     appId: config.appId,
     privateKey: config.privateKey,
     // GITHUB_API_URL supports GitHub Enterprise Server.
     Octokit: config.apiUrl ? PatchboardOctokit.defaults({ baseUrl: config.apiUrl }) : PatchboardOctokit,
   });
-  return globalForApp.__patchboardApp;
+  globalForApp.__patchboardApp = { key, app };
+  return app;
 }
 
 export async function getAppInfo(): Promise<AppInfo> {
   return cached("gh:app", 3600, async () => {
-    const { data } = await githubApp().octokit.request("GET /app");
+    const { data } = await (await githubApp()).octokit.request("GET /app");
     if (!data) throw new Error("GitHub returned no App data.");
     const slug = data.slug ?? "";
     return {
@@ -101,9 +110,9 @@ export async function getAppInfo(): Promise<AppInfo> {
 export async function listInstallations(): Promise<InstallationInfo[]> {
   const { cacheTtlSeconds } = getSettings();
   return cached("gh:installations", cacheTtlSeconds, async () => {
-    const config = getGithubConfig();
+    const config = await getGithubConfig();
     const owners = config.ok ? config.allowedOwners : null;
-    const installations = await githubApp().octokit.paginate("GET /app/installations", { per_page: 100 });
+    const installations = await (await githubApp()).octokit.paginate("GET /app/installations", { per_page: 100 });
     return installations
       .map((i) => {
         const acc = i.account as { login?: string; slug?: string; name?: string } | null;
@@ -123,7 +132,7 @@ export async function listInstallations(): Promise<InstallationInfo[]> {
 }
 
 export async function installationOctokit(installationId: number): Promise<InstallationOctokit> {
-  return (await githubApp().getInstallationOctokit(installationId)) as unknown as InstallationOctokit;
+  return (await (await githubApp()).getInstallationOctokit(installationId)) as unknown as InstallationOctokit;
 }
 
 /** Every non-archived repository the App can see, across allowed installations. */

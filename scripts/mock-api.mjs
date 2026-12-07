@@ -11,7 +11,7 @@
 // onboarding work (in memory). Set MOCK_NO_WORKFLOWS=1 to simulate an App
 // without the "Workflows" permission. Never use this in production.
 import http from "node:http";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 
 const PORT = Number(process.env.MOCK_GITHUB_PORT ?? 4010);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -205,11 +205,69 @@ async function body(req) {
 
 const trees = new Map();
 
+// --- One-click setup (GitHub App Manifest flow) ---
+const MOCK_PEM = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs1", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).privateKey;
+let lastManifest = null;
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+async function rawBody(req) {
+  let data = "";
+  for await (const chunk of req) data += chunk;
+  return data;
+}
+
+async function manifestRoutes(req, res, url, p) {
+  if (req.method === "POST" && /^(\/organizations\/[^/]+)?\/settings\/apps\/new$/.test(p)) {
+    lastManifest = JSON.parse(new URLSearchParams(await rawBody(req)).get("manifest") ?? "{}");
+    const back = `${lastManifest.redirect_url}?code=mock-code-123&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`;
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html><title>Create GitHub App (mock)</title>
+<body style="font-family:system-ui;max-width:640px;margin:48px auto;line-height:1.5">
+<h1>Create GitHub App <small style="color:#888">(mock)</small></h1>
+<p>App name: <strong>${esc(lastManifest.name)}</strong></p>
+<p>Permissions:</p><pre>${esc(JSON.stringify(lastManifest.default_permissions, null, 2))}</pre>
+<a id="create" href="${esc(back)}" style="display:inline-block;background:#1f883d;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">Create GitHub App</a>
+</body>`);
+    return true;
+  }
+  const conv = p.match(/^\/app-manifests\/([^/]+)\/conversions$/);
+  if (req.method === "POST" && conv) {
+    if (conv[1] !== "mock-code-123" || !lastManifest) {
+      json(res, 404, { message: "Not Found" });
+      return true;
+    }
+    json(res, 201, {
+      id: 4242,
+      slug: "patchboard-demo",
+      name: lastManifest.name,
+      html_url: `${BASE}/apps/patchboard-demo`,
+      owner: { login: "acme" },
+      pem: MOCK_PEM,
+      client_id: "Iv1.mock",
+      client_secret: "mock-client-secret",
+      webhook_secret: "mock-webhook-secret",
+    });
+    return true;
+  }
+  if (req.method === "GET" && /^\/apps\/[^/]+\/installations\/new$/.test(p)) {
+    const to = lastManifest?.setup_url ?? "http://127.0.0.1:3000/setup";
+    res.writeHead(302, { location: `${to}?installation_id=1&setup_action=install` });
+    res.end();
+    return true;
+  }
+  return false;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE);
   const p = decodeURIComponent(url.pathname);
   const m = (re) => p.match(re);
   let r;
+
+  if (await manifestRoutes(req, res, url, p)) return;
 
   if (p === "/app") {
     return json(res, 200, { slug: "patchboard-demo", name: "Patchboard (demo)", html_url: `${BASE}/apps/patchboard-demo`, permissions: PERMISSIONS });

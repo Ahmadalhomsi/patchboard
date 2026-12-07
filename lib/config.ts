@@ -1,6 +1,8 @@
 import "server-only";
 import { createPrivateKey } from "node:crypto";
 import { allowedEmails } from "./allowlist";
+import { githubWebUrl } from "./github/manifest";
+import { open } from "./secret-box";
 
 /**
  * Runtime configuration, read from environment variables on demand (never at
@@ -31,52 +33,117 @@ export function normalizePrivateKey(raw: string): string {
   return createPrivateKey(pem).export({ type: "pkcs8", format: "pem" }).toString();
 }
 
+export const GITHUB_KEY_PURPOSE = "github-app-private-key";
+
+export type GithubSource = "env" | "database" | "none";
+
 export type GithubConfig =
-  | { ok: true; appId: string; privateKey: string; allowedOwners: Set<string> | null; apiUrl: string | undefined }
-  | { ok: false; problems: string[] };
-
-let githubConfigCache: GithubConfig | undefined;
-
-export function getGithubConfig(): GithubConfig {
-  if (githubConfigCache) return githubConfigCache;
-  const problems: string[] = [];
-  const appId = env("GITHUB_APP_ID");
-  const rawKey = env("GITHUB_APP_PRIVATE_KEY");
-  if (!appId) problems.push("GITHUB_APP_ID is not set.");
-  else if (!/^\d+$/.test(appId)) problems.push("GITHUB_APP_ID must be the numeric App ID.");
-  if (!rawKey) problems.push("GITHUB_APP_PRIVATE_KEY is not set.");
-
-  let privateKey = "";
-  if (rawKey) {
-    try {
-      privateKey = normalizePrivateKey(rawKey);
-    } catch {
-      problems.push(
-        "GITHUB_APP_PRIVATE_KEY could not be read. Paste the whole .pem file (or its base64 encoding).",
-      );
+  | {
+      ok: true;
+      source: "env" | "database";
+      appId: string;
+      privateKey: string;
+      allowedOwners: Set<string> | null;
+      apiUrl: string | undefined;
+      webUrl: string;
     }
-  }
+  | { ok: false; source: GithubSource; problems: string[] };
+
+const configStore = globalThis as unknown as { __patchboardGithubConfig?: GithubConfig & { ok: true } };
+
+/** Call after connecting or disconnecting the GitHub App. */
+export function resetGithubConfig(): void {
+  configStore.__patchboardGithubConfig = undefined;
+}
+
+function githubApiSettings() {
   const rawApiUrl = env("GITHUB_API_URL");
   let apiUrl: string | undefined;
+  let problem: string | undefined;
   if (rawApiUrl) {
     try {
       apiUrl = new URL(rawApiUrl).toString().replace(/\/+$/, "");
     } catch {
-      problems.push("GITHUB_API_URL must be a full URL, e.g. https://github.example.com/api/v3.");
+      problem = "GITHUB_API_URL must be a full URL, e.g. https://github.example.com/api/v3.";
     }
   }
-
-  if (problems.length > 0 || !appId) {
-    return { ok: false, problems };
-  }
-
   const owners = env("GITHUB_ALLOWED_OWNERS");
   const allowedOwners = owners
     ? new Set(owners.split(/[\s,;]+/).filter(Boolean).map((o) => o.toLowerCase()))
     : null;
+  return { apiUrl, webUrl: githubWebUrl(apiUrl), allowedOwners, problem };
+}
 
-  githubConfigCache = { ok: true, appId, privateKey, allowedOwners, apiUrl };
-  return githubConfigCache;
+/** Where the GitHub web UI lives (for links and the one-click setup). */
+export function getGithubWebUrl(): string {
+  return githubApiSettings().webUrl;
+}
+
+/** True when the App is configured with environment variables (which take precedence). */
+export function githubConfiguredByEnv(): boolean {
+  return Boolean(env("GITHUB_APP_ID") || env("GITHUB_APP_PRIVATE_KEY"));
+}
+
+/**
+ * The GitHub App credentials: from GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY if
+ * set, otherwise from the App connected with one-click setup (stored
+ * encrypted in the database).
+ */
+export async function getGithubConfig(): Promise<GithubConfig> {
+  if (configStore.__patchboardGithubConfig) return configStore.__patchboardGithubConfig;
+  const api = githubApiSettings();
+  const problems = api.problem ? [api.problem] : [];
+
+  if (githubConfiguredByEnv()) {
+    const appId = env("GITHUB_APP_ID");
+    const rawKey = env("GITHUB_APP_PRIVATE_KEY");
+    if (!appId) problems.push("GITHUB_APP_ID is not set.");
+    else if (!/^\d+$/.test(appId)) problems.push("GITHUB_APP_ID must be the numeric App ID.");
+    if (!rawKey) problems.push("GITHUB_APP_PRIVATE_KEY is not set.");
+    let privateKey = "";
+    if (rawKey) {
+      try {
+        privateKey = normalizePrivateKey(rawKey);
+      } catch {
+        problems.push("GITHUB_APP_PRIVATE_KEY could not be read. Paste the whole .pem file (or its base64 encoding).");
+      }
+    }
+    if (problems.length > 0 || !appId) return { ok: false, source: "env", problems };
+    configStore.__patchboardGithubConfig = { ok: true, source: "env", appId, privateKey, ...api };
+    return configStore.__patchboardGithubConfig;
+  }
+
+  let row: { appId: string; privateKeyEnc: string } | null;
+  try {
+    const { db } = await import("./db");
+    row = await db().githubAppCredential.findUnique({
+      where: { id: "default" },
+      select: { appId: true, privateKeyEnc: true },
+    });
+  } catch {
+    return {
+      ok: false,
+      source: "none",
+      problems: ["The database isn't reachable, so Patchboard can't load the connected GitHub App."],
+    };
+  }
+  if (!row) return { ok: false, source: "none", problems: ["GitHub isn't connected yet."] };
+
+  let privateKey: string;
+  try {
+    privateKey = normalizePrivateKey(open(row.privateKeyEnc, env("AUTH_SECRET") ?? "", GITHUB_KEY_PURPOSE));
+  } catch {
+    return {
+      ok: false,
+      source: "database",
+      problems: [
+        "The saved GitHub App key can't be decrypted, usually because AUTH_SECRET changed. Disconnect and connect GitHub again.",
+      ],
+    };
+  }
+  if (problems.length > 0) return { ok: false, source: "database", problems };
+  configStore.__patchboardGithubConfig = { ok: true, source: "database", appId: row.appId, privateKey, ...api };
+  return configStore.__patchboardGithubConfig;
 }
 
 export type CoolifyConfig =
@@ -119,9 +186,9 @@ export type ConfigCheck = {
 };
 
 /** Configuration overview for the Setup page. Never includes secret values. */
-export function getConfigChecks(): ConfigCheck[] {
+export async function getConfigChecks(): Promise<ConfigCheck[]> {
   const has = (n: string) => env(n) !== undefined;
-  const gh = getGithubConfig();
+  const gh = await getGithubConfig();
   const coolify = getCoolifyConfig();
   const emails = allowedEmails();
   const secret = env("AUTH_SECRET");
@@ -161,10 +228,14 @@ export function getConfigChecks(): ConfigCheck[] {
       hint: "The address people use to open Patchboard, e.g. https://patchboard.example.com.",
     },
     {
-      name: "GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY",
+      name: gh.source === "env" ? "GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY" : "Connect GitHub (below)",
       label: "GitHub App",
-      state: gh.ok ? "ok" : has("GITHUB_APP_ID") || has("GITHUB_APP_PRIVATE_KEY") ? "invalid" : "missing",
-      hint: gh.ok ? "Credentials look valid." : gh.problems.join(" "),
+      state: gh.ok ? "ok" : gh.source === "none" ? "missing" : "invalid",
+      hint: gh.ok
+        ? gh.source === "env"
+          ? "Configured with environment variables."
+          : "Connected with one-click setup."
+        : gh.problems.join(" "),
     },
     {
       name: "GITHUB_ALLOWED_OWNERS",

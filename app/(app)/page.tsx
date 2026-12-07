@@ -20,19 +20,18 @@ export const metadata: Metadata = { title: "Board" };
 export default async function BoardPage() {
   await requireUser();
 
-  if (!getGithubConfig().ok) {
+  if (!(await getGithubConfig()).ok) {
     return (
       <EmptyState
         title="Connect your first repo"
         actions={
           <Link href="/setup" className="pb-btn pb-btn-primary">
-            Open setup guide
+            Connect GitHub
           </Link>
         }
       >
-        Patchboard reads your repositories through a GitHub App that you create and own. It takes about five
-        minutes: create the App, add its ID and private key to Patchboard&apos;s settings, then install it on
-        the repos you want to watch.
+        Patchboard reads your repositories through a GitHub App that you own. Setup takes three clicks: Patchboard
+        opens GitHub with the App already filled in, you create it, then pick the repositories to watch.
       </EmptyState>
     );
   }

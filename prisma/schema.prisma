@@ -35,3 +35,18 @@ model AuditLog {
   @@index([createdAt])
   @@index([repo, createdAt])
 }
+
+/// GitHub App created with the one-click setup on the Setup page.
+/// Only one row ("default"). The private key is encrypted with a key derived
+/// from AUTH_SECRET; environment variables, when set, take precedence.
+model GithubAppCredential {
+  id            String   @id @default("default")
+  appId         String
+  slug          String
+  name          String
+  htmlUrl       String
+  ownerLogin    String
+  privateKeyEnc String
+  createdBy     String
+  createdAt     DateTime @default(now())
+}

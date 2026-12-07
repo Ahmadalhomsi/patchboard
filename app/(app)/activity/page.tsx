@@ -15,6 +15,8 @@ const ACTION_LABELS: Record<string, string> = {
   "auth.signin": "Sign-in",
   "pr.merge": "Merge update PR",
   "repo.onboard": "Onboard repository",
+  "github.connect": "Connect GitHub",
+  "github.disconnect": "Disconnect GitHub",
 };
 
 const RESULT_STATE = {

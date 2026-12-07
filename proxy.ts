@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { allowedEmails, isEmailAllowed } from "@/lib/allowlist";
 import { buildCsp, createNonce } from "@/lib/csp";
+import { githubWebUrl } from "@/lib/github/manifest";
 import { authLimiter } from "@/lib/rate-limit";
 
 /**
@@ -12,6 +13,14 @@ import { authLimiter } from "@/lib/rate-limit";
  */
 
 const PUBLIC_PATHS = ["/signin"];
+
+function githubWebOrigin(): string {
+  try {
+    return new URL(githubWebUrl(process.env.GITHUB_API_URL?.trim() || undefined)).origin;
+  } catch {
+    return "https://github.com";
+  }
+}
 
 function clientIp(headers: Headers): string {
   // Behind Coolify/Traefik (or any reverse proxy) the first X-Forwarded-For hop is the client.
@@ -61,7 +70,7 @@ export default auth((req) => {
   const nonce = createNonce();
   const isHttps =
     req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
-  const csp = buildCsp(nonce, process.env.NODE_ENV === "development", isHttps);
+  const csp = buildCsp(nonce, process.env.NODE_ENV === "development", isHttps, githubWebOrigin());
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
