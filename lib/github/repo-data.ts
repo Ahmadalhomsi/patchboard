@@ -19,6 +19,13 @@ import type {
 
 type Ctx = { octokit: InstallationOctokit; repo: RepoInfo };
 
+/**
+ * After the cache time, board data is still served instantly for up to an hour
+ * while a fresh copy loads in the background. The board shows its age, and
+ * Refresh always waits for fresh data.
+ */
+export const STALE_SECONDS = 3600;
+
 // ---------------------------------------------------------------------------
 // Individual fetchers. Each one turns failures into a value so one broken
 // call never takes down the whole board.
@@ -184,7 +191,6 @@ export type RepoOverview = {
   ci: CiSummary;
   updates: { state: "ok"; open: number; stale: number; oldestCreatedAt: string | null } | { state: "error"; message: string };
   lastMerged: MergedUpdate | null;
-  requiredChecks: boolean | null;
   health: Health;
   /** When this data was fetched from GitHub (it is cached for CACHE_TTL_SECONDS). */
   fetchedAt: string;
@@ -196,7 +202,7 @@ async function loadRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
   const ctx = { octokit, repo };
   const now = new Date();
 
-  const [alerts, ci, updates, lastMerged, requiredChecks] = await Promise.all([
+  const [alerts, ci, updates, lastMerged] = await Promise.all([
     fetchAlerts(ctx),
     fetchChecks(ctx, repo.defaultBranch),
     fetchOpenUpdatePrs(ctx).then(
@@ -209,7 +215,6 @@ async function loadRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
       (err) => ({ state: "error" as const, message: toFriendlyError(err).message }),
     ),
     fetchLastMergedUpdate(ctx).catch(() => null),
-    fetchRequiredChecks(ctx),
   ]);
 
   const health = computeHealth({
@@ -221,18 +226,21 @@ async function loadRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
     dataErrors: updates.state === "error",
   });
 
-  return { repo, alerts: alerts.summary, ci, updates, lastMerged, requiredChecks, health, fetchedAt: now.toISOString() };
+  return { repo, alerts: alerts.summary, ci, updates, lastMerged, health, fetchedAt: now.toISOString() };
 }
 
 export function getRepoOverview(repo: RepoInfo): Promise<RepoOverview> {
   const { cacheTtlSeconds } = getSettings();
-  return cached(`gh:overview:${repo.fullName.toLowerCase()}`, cacheTtlSeconds, () => loadRepoOverview(repo));
+  return cached(`gh:overview:${repo.fullName.toLowerCase()}`, cacheTtlSeconds, () => loadRepoOverview(repo), {
+    staleSeconds: STALE_SECONDS,
+  });
 }
 
 /** Overview rows for the given repositories (default: every repository the App can see). */
 export async function getOverview(only?: RepoInfo[]): Promise<RepoOverview[]> {
   const repos = only ?? (await listRepos());
-  return mapLimit(repos, 4, (repo) =>
+  // 8 repositories at a time, 4 requests each: well under GitHub's concurrency limits.
+  return mapLimit(repos, 8, (repo) =>
     getRepoOverview(repo).catch(
       (err): RepoOverview => {
         const message = toFriendlyError(err).message;
@@ -242,7 +250,6 @@ export async function getOverview(only?: RepoInfo[]): Promise<RepoOverview[]> {
           ci: { state: "error", message },
           updates: { state: "error", message },
           lastMerged: null,
-          requiredChecks: null,
           health: { level: "unknown", reason: message, others: [] },
           fetchedAt: new Date().toISOString(),
         };
@@ -270,6 +277,8 @@ export type RepoDetail = {
   alertsSummary: AlertsSummary;
   updatePrs: UpdatePrView[];
   updatePrsError: string | null;
+  /** Whether the default branch requires checks before merging (null = couldn't tell). */
+  requiredChecks: boolean | null;
 };
 
 async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[]): Promise<UpdatePrView[]> {
@@ -301,13 +310,14 @@ export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
   return cached(`gh:detail:${repo.fullName.toLowerCase()}`, Math.min(cacheTtlSeconds, 60), async () => {
     const octokit = await installationOctokit(repo.installationId);
     const ctx = { octokit, repo };
-    const [overview, alertResult, prs] = await Promise.all([
+    const [overview, alertResult, prs, requiredChecks] = await Promise.all([
       getRepoOverview(repo),
       fetchAlerts(ctx),
       fetchOpenUpdatePrs(ctx).then(
         (v) => ({ ok: true as const, prs: v }),
         (err) => ({ ok: false as const, message: toFriendlyError(err).message }),
       ),
+      fetchRequiredChecks(ctx),
     ]);
     const updatePrs = prs.ok ? await loadUpdatePrViews(ctx, prs.prs) : [];
     return {
@@ -316,6 +326,7 @@ export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
       alertsSummary: alertResult.summary,
       updatePrs,
       updatePrsError: prs.ok ? null : prs.message,
+      requiredChecks,
     };
   });
 }

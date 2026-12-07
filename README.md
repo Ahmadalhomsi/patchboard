@@ -278,9 +278,21 @@ GitHub App's ID and encrypted private key.
 
 **How often does it check GitHub? Is there a cron job?**
 No cron job. When you open the board, Patchboard loads data for your tracked repositories and keeps it for
-`CACHE_TTL_SECONDS` (5 minutes by default); views within that time are instant and cost no API calls. The
-board shows how old the data is, and **Refresh** loads it again right away. Ignored repositories are never
-checked.
+`CACHE_TTL_SECONDS` (5 minutes by default). After that, the board still opens instantly with the last data
+(for up to an hour) while a fresh copy loads in the background; the next view shows it. Only the very first
+view after a restart waits for GitHub. The board shows how old its data is, and **Refresh** always waits for
+fresh data. Ignored repositories are never checked, so ignoring unused ones makes that first load faster.
+
+**How do I fix security alerts?**
+An alert means a dependency has a known vulnerability; you fix it by updating that package. Patchboard doesn't
+edit your code. Instead:
+1. Let a bot open the fix PRs: turn on *Dependabot security updates* (repository **Settings → Code security**),
+   or **Onboard repo** and install the [Renovate app](https://github.com/apps/renovate). Both open a pull
+   request per fixable alert. **Onboard repo** on its own fixes nothing until Renovate is installed.
+2. The fix PRs appear on the repo page under *Update PRs*, marked as security fixes. Merge them once checks pass.
+3. The alert closes by itself when the fix reaches the default branch.
+
+The repo page shows these steps above the alert list, with how many alerts have a fix available.
 
 **What does the "Checks" column mean?**
 The result of GitHub Actions (or other CI) on the latest commit of each repository's default branch: do the

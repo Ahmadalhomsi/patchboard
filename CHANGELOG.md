@@ -18,6 +18,7 @@ All notable changes to Patchboard are documented here. The format follows
   inactive ones. Saved in the database and audited.
 - **Board filters:** filter by status, search by name; high-priority repositories come first, grouped.
 - The board shows how fresh its data is ("updated 2 minutes ago").
+- **How to fix these** guide above the security alerts on each repo page.
 
 ### Changed
 
@@ -25,6 +26,9 @@ All notable changes to Patchboard are documented here. The format follows
   dark-mode status colors, ink-colored primary buttons. Health reasons no longer say "(+N more)"; the other
   issues are listed on the repo page and in the row's tooltip.
 - The "CI (default branch)" column is now **Checks**, with an explanation under the table.
+- **Faster board:** after the cache time, the last data is shown instantly (up to an hour) while a fresh copy
+  loads in the background. Branch-protection lookups moved to the repo page (4 instead of 6 GitHub requests per
+  repository), and 8 repositories load in parallel instead of 4.
 
 - **`COOLIFY_URL` is now `COOLIFY_API_URL`.** Coolify injects its own `COOLIFY_URL` (the app's URL) into every
   container, which made Setup report the optional Coolify integration as "Needs fixing" on Coolify deployments.

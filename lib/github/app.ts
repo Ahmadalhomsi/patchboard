@@ -162,7 +162,8 @@ export async function listRepos(): Promise<RepoInfo[]> {
     return all
       .filter((r) => !r.archived)
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
-  });
+  // Same stale window as board data (lib/github/repo-data.ts STALE_SECONDS).
+  }, { staleSeconds: 3600 });
 }
 
 /**

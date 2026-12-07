@@ -86,9 +86,9 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
           <CiCell ci={overview.ci} branch={repo.defaultBranch} />
         </Fact>
         <Fact label="Required checks before merge">
-          {overview.requiredChecks === true ? (
+          {detail.requiredChecks === true ? (
             <StatusText state="ok">On</StatusText>
-          ) : overview.requiredChecks === false ? (
+          ) : detail.requiredChecks === false ? (
             <StatusText state="warn">Off: automerge isn&apos;t protected</StatusText>
           ) : (
             <StatusText state="unknown">Couldn&apos;t check</StatusText>
@@ -99,7 +99,7 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
         </Fact>
       </dl>
 
-      {overview.requiredChecks === false ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
+      {detail.requiredChecks === false ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
 
       <AlertsSection detail={detail} />
       <UpdatesSection detail={detail} apps={apps} />
@@ -177,13 +177,68 @@ function AlertsSection({ detail }: { detail: RepoDetail }) {
           <StatusText state="ok">No open security alerts. Nice.</StatusText>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {alerts.map((a) => (
-            <AlertItem key={a.number} alert={a} />
-          ))}
-        </ul>
+        <>
+          <FixGuide detail={detail} settingsUrl={settingsUrl} />
+          <ul className="space-y-3">
+            {alerts.map((a) => (
+              <AlertItem key={a.number} alert={a} />
+            ))}
+          </ul>
+        </>
       )}
     </section>
+  );
+}
+
+/**
+ * Alerts are fixed by updating the package. Patchboard doesn't edit code: a bot
+ * opens the fix PRs and you merge them here.
+ */
+function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: string }) {
+  const { alerts, updatePrs, overview } = detail;
+  const fixable = alerts.filter((a) => a.patchedVersion).length;
+  const securityPrs = updatePrs.filter((p) => p.classification.kind === "security");
+  const ready = securityPrs.filter((p) => p.readiness.canMerge).length;
+  return (
+    <div className="pb-card mb-4 p-5">
+      <h3 className="font-semibold">How to fix these</h3>
+      <p className="mt-1 text-sm text-fg-muted">
+        {fixable === alerts.length
+          ? `All ${alerts.length} have a fixed version: updating the package closes the alert.`
+          : `${fixable} of ${alerts.length} have a fixed version. The rest can't be fixed by updating yet; their cards say what to do.`}
+        {securityPrs.length > 0
+          ? ` ${securityPrs.length} security fix ${securityPrs.length === 1 ? "PR is" : "PRs are"} already open below${
+              ready > 0 ? `, ${ready} ready to merge` : ""
+            }.`
+          : ""}
+      </p>
+      <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">
+        <li>
+          <span className="font-medium">Let a bot open the fix PRs.</span>{" "}
+          <span className="text-fg-muted">
+            Quickest: turn on <em>Dependabot security updates</em> in the{" "}
+            <a href={settingsUrl} className="pb-link" rel="noreferrer">
+              repository&apos;s security settings
+            </a>
+            ; GitHub then opens a pull request for each fixable alert. Or use <em>Onboard repo</em> below and install the
+            Renovate app: Renovate opens security fixes too, and keeps every other dependency up to date.
+          </span>
+        </li>
+        <li>
+          <span className="font-medium">Review and merge them here.</span>{" "}
+          <span className="text-fg-muted">
+            Fix PRs show up under <em>Update PRs</em>, marked as security fixes. When their checks pass, use{" "}
+            <em>Merge</em>.
+          </span>
+        </li>
+        <li>
+          <span className="font-medium">The alert closes by itself</span>{" "}
+          <span className="text-fg-muted">
+            once the fix is on {overview.repo.defaultBranch}. Press Refresh to see it here.
+          </span>
+        </li>
+      </ol>
+    </div>
   );
 }
 
