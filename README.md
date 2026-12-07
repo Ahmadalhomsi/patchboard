@@ -306,8 +306,9 @@ Patchboard changes your default branch is the **Merge** button, after you confir
 
 **Does Patchboard automerge?**
 No. Renovate automerges grouped minor and patch updates, and only after all status checks pass
-(`ignoreTests: false`). Patchboard tells you when a default branch doesn't require checks, and shows how to turn
-that on, so automerge can't merge a broken build. Major updates are never automerged.
+(`ignoreTests: false`). When Renovate is set up to automerge into a default branch that doesn't require checks, Patchboard
+warns you and shows how to turn that on (you can still push to the branch yourself). Without a bot that automerges,
+required checks are optional: Patchboard's Merge button already waits for passing checks. Major updates are never automerged.
 
 **Why a GitHub App instead of a personal access token?**
 An App has narrow, per-repository permissions you can see and revoke, short-lived tokens, and isn't tied to your

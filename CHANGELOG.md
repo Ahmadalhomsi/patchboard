@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- The “require checks” warning on a repository page now only appears when Renovate automerges there, and explains how to keep pushing to the branch yourself.
+
 ### Added
 
 - **One-click GitHub setup:** on the Setup page, **Create GitHub App** opens GitHub with the App pre-filled

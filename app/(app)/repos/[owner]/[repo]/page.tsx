@@ -89,8 +89,15 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
         <Fact label="Required checks before merge">
           {detail.requiredChecks === true ? (
             <StatusText state="ok">On</StatusText>
-          ) : detail.requiredChecks === false ? (
+          ) : detail.requiredChecks === false && detail.automergeBot ? (
             <StatusText state="warn">Off: automerge isn&apos;t protected</StatusText>
+          ) : detail.requiredChecks === false ? (
+            <span
+              className="text-fg-muted"
+              title="Nothing merges here on its own, so this is optional. You merge update PRs yourself, and Patchboard only offers Merge when checks pass."
+            >
+              Off <span className="text-fg-subtle">· optional, no bot automerges here</span>
+            </span>
           ) : (
             <StatusText state="unknown">Couldn&apos;t check</StatusText>
           )}
@@ -100,7 +107,7 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
         </Fact>
       </dl>
 
-      {detail.requiredChecks === false ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
+      {detail.requiredChecks === false && detail.automergeBot ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
 
       <AlertsSection detail={detail} />
       <UpdatesSection detail={detail} apps={apps} />
@@ -116,8 +123,8 @@ function ProtectionCallout({ htmlUrl, branch }: { htmlUrl: string; branch: strin
     <Callout tone="warn" icon={<ShieldAlertIcon size={18} />}>
       <p className="font-semibold">{branch} doesn&apos;t require checks to pass before merging.</p>
       <p className="mt-1">
-        Anyone (or any bot with automerge) can merge a change that breaks the build. Turn on required status checks so
-        automerge only happens when CI passes.
+        Renovate is set up to automerge here, and nothing stops it from merging an update that breaks the build. Require
+        checks so it only merges when CI passes. You can still push to {branch} yourself (step 3).
       </p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         {help.steps.map((s) => (

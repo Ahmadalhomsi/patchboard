@@ -270,9 +270,9 @@ export function branchProtectionHelp(repoHtmlUrl: string, defaultBranch: string)
     rulesetUrl: `${repoHtmlUrl}/settings/rules/new?target=branch&enforcement=active`,
     steps: [
       `Open Settings → Branches (or Rules → Rulesets) and add a rule for “${defaultBranch}”.`,
-      "Turn on “Require status checks to pass before merging”.",
-      "Search for and select the “Build” check (it appears after CI has run once).",
-      "Save. From now on nothing, including Renovate's automerge, can merge with failing checks.",
+      "Turn on “Require status checks to pass before merging” and select the “Build” check (it appears after CI has run once).",
+      "To keep pushing straight to the branch yourself: in a ruleset, add “Repository admin” to the bypass list; in a classic rule, leave “Do not allow bypassing the above settings” off.",
+      "Save. Renovate's automerge now waits for passing checks.",
     ],
   };
 }

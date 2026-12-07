@@ -6,6 +6,7 @@ import { installationOctokit, listRepos, type InstallationOctokit, type RepoInfo
 import { toFriendlyError } from "./errors";
 import { computeHealth, isStale, normalizeSeverity, summarizeAlerts, summarizeCheckRuns } from "./health";
 import { mergeReadiness, type MergeReadiness } from "./merge-rules";
+import { RENOVATE_CONFIG_PATHS } from "./onboarding-files";
 import { classifyUpdatePr, detectBot, explainAlert, explainUpdate, type Explanation, type UpdateClassification } from "./risk";
 import type {
   AlertsSummary,
@@ -181,6 +182,34 @@ export async function fetchRequiredChecks({ octokit, repo }: Ctx): Promise<boole
   return false;
 }
 
+/**
+ * Whether a bot can automerge here: a Renovate config on the default branch.
+ * Dependabot's own security PRs never automerge. null = couldn't tell.
+ */
+export async function fetchHasAutomergeBot({ octokit, repo }: Ctx): Promise<boolean | null> {
+  const names = async (path: string): Promise<string[]> => {
+    try {
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+        owner: repo.owner,
+        repo: repo.name,
+        path,
+        ref: repo.defaultBranch,
+      });
+      return Array.isArray(data) ? data.map((e) => (path ? `${path}/${e.name}` : e.name)) : [];
+    } catch (err) {
+      if (toFriendlyError(err).kind === "not-found") return [];
+      throw err;
+    }
+  };
+  try {
+    const root = await names("");
+    const all = new Set(root.includes(".github") ? [...root, ...(await names(".github"))] : root);
+    return RENOVATE_CONFIG_PATHS.some((p) => all.has(p));
+  } catch {
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Overview (one row per repo)
 // ---------------------------------------------------------------------------
@@ -279,6 +308,8 @@ export type RepoDetail = {
   updatePrsError: string | null;
   /** Whether the default branch requires checks before merging (null = couldn't tell). */
   requiredChecks: boolean | null;
+  /** Whether a bot (Renovate) can automerge into the default branch (null = couldn't tell). */
+  automergeBot: boolean | null;
 };
 
 async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[]): Promise<UpdatePrView[]> {
@@ -310,7 +341,7 @@ export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
   return cached(`gh:detail:${repo.fullName.toLowerCase()}`, Math.min(cacheTtlSeconds, 60), async () => {
     const octokit = await installationOctokit(repo.installationId);
     const ctx = { octokit, repo };
-    const [overview, alertResult, prs, requiredChecks] = await Promise.all([
+    const [overview, alertResult, prs, requiredChecks, automergeBot] = await Promise.all([
       getRepoOverview(repo),
       fetchAlerts(ctx),
       fetchOpenUpdatePrs(ctx).then(
@@ -318,6 +349,7 @@ export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
         (err) => ({ ok: false as const, message: toFriendlyError(err).message }),
       ),
       fetchRequiredChecks(ctx),
+      fetchHasAutomergeBot(ctx),
     ]);
     const updatePrs = prs.ok ? await loadUpdatePrViews(ctx, prs.prs) : [];
     return {
@@ -327,6 +359,7 @@ export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
       updatePrs,
       updatePrsError: prs.ok ? null : prs.message,
       requiredChecks,
+      automergeBot,
     };
   });
 }
