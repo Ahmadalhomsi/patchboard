@@ -1,0 +1,38 @@
+# Run Patchboard and PostgreSQL locally or on any Docker host:
+#   cp .env.example .env   # then fill in the values
+#   docker compose up -d --build
+# Open http://localhost:3000
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file: .env
+    environment:
+      # Points at the bundled database below; overrides any DATABASE_URL in .env.
+      DATABASE_URL: postgresql://patchboard:${POSTGRES_PASSWORD:-patchboard}@db:5432/patchboard
+      AUTH_TRUST_HOST: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: patchboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-patchboard}
+      POSTGRES_DB: patchboard
+    volumes:
+      # Postgres 18+ images keep data under /var/lib/postgresql/<version>/
+      - patchboard-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U patchboard -d patchboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  patchboard-db:
