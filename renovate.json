@@ -1,0 +1,47 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "customManagers:dockerfileVersions"],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "ignoreTests": false,
+  "packageRules": [
+    {
+      "description": "Group minor and patch updates into one PR and automerge it once all checks pass (not for 0.x packages).",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchCurrentVersion": "!/^0/",
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-minor-patch",
+      "automerge": true
+    },
+    {
+      "description": "Major updates can contain breaking changes: never automerge them.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "labels": ["dependencies", "major"]
+    },
+    {
+      "description": "Keep pnpm in package.json and the Dockerfile in the same PR.",
+      "matchPackageNames": ["pnpm"],
+      "groupName": "pnpm",
+      "automerge": false
+    },
+    {
+      "description": "All Prisma packages must stay on the same version.",
+      "matchPackageNames": ["prisma", "/^@prisma\\//"],
+      "groupName": "prisma"
+    },
+    {
+      "description": "Auth.js v5 is still a beta: review every update by hand.",
+      "matchPackageNames": ["next-auth"],
+      "automerge": false
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security"]
+  }
+}
