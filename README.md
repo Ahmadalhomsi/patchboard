@@ -297,14 +297,18 @@ edit your code. Instead:
 The repo page shows these steps above the alert list, with how many alerts have a fix available.
 
 **An update PR says it has conflicts or is behind. What now?**
-The bot has to rebuild it. On the repo page, under that PR, press **Ask Dependabot to rebase** (or **Ask Renovate
-to rebase**); after a few minutes press Refresh, and Merge turns on once checks pass. Dependabot stops rebasing PRs
-that have been open more than 30 days, so old PRs need this. If a rebase doesn't help, **Recreate** rebuilds the
-PR from scratch.
-Renovate works out of the box. Dependabot only takes commands from people, not from GitHub Apps, so for its
-buttons set `GITHUB_USER_TOKEN`: on GitHub, **Settings → Developer settings → Fine-grained tokens → Generate**,
-pick your repositories (or all), give it **Pull requests: Read and write**, and paste it into Coolify. Without it,
-Patchboard shows the command to copy and post on the PR yourself.
+The bot has to rebuild it. Under that PR, Patchboard walks you through it one step at a time:
+1. **Fix this PR** asks the bot to rebuild it. Wait a few minutes, then press **Refresh**. Merge turns on when it's
+   done and checks pass. (Dependabot stops doing this by itself for PRs older than 30 days, so old PRs need this.)
+2. If that didn't help after 15 minutes, the button becomes **Start over**: Dependabot makes a fresh PR with the same
+   updates.
+3. If that fails too, Patchboard shows Dependabot's reply and links to the PR, which usually says why.
+
+Renovate works out of the box. Dependabot only takes commands from people, not from GitHub Apps, so for its buttons
+set `GITHUB_USER_TOKEN` where Patchboard runs (in Coolify, not only in a local `.env`): on GitHub, **Settings →
+Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**, choose your repositories
+(or all), set **Pull requests** to **Read and write**, and paste it in. The Setup page tests it and shows which
+account it posts as. Without it, Patchboard shows the comment to copy and post on the PR yourself.
 
 **What does the "Checks" column mean?**
 The result of GitHub Actions (or other CI) on the latest commit of each repository's default branch: do the

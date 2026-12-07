@@ -13,7 +13,6 @@ import { CiCell, LastMergedCell } from "@/components/repo-cells";
 import { BotRebase } from "@/components/bot-rebase";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
 import { daysSince, relativeTime } from "@/lib/format";
-import { stuckHelp } from "@/lib/github/merge-rules";
 import { getGithubUserToken, getGithubWebUrl } from "@/lib/config";
 import { findRepo } from "@/lib/github/app";
 import { toFriendlyError } from "@/lib/github/errors";
@@ -366,14 +365,17 @@ function UpdateItem({
           deployNote={deployNote}
         />
       </div>
-      {pr.readiness.stuck && pr.bot !== "other" ? (
+      {pr.stuck && pr.bot !== "other" ? (
         <BotRebase
           owner={owner}
           repo={repo}
           number={pr.number}
           htmlUrl={pr.htmlUrl}
+          baseRef={pr.baseRef}
           bot={pr.bot}
-          help={stuckHelp(pr.bot, daysSince(pr.createdAt), pr.readiness.stuck)}
+          step={pr.stuck.step}
+          ask={pr.stuck.ask}
+          ageDays={daysSince(pr.createdAt)}
           oneClick={pr.bot === "renovate" || Boolean(getGithubUserToken())}
         />
       ) : null}

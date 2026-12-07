@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeReadiness, stuckHelp, tickRenovateRebase } from "@/lib/github/merge-rules";
+import { latestBotAsk, mergeReadiness, stuckStep, tickRenovateRebase } from "@/lib/github/merge-rules";
 import type { CiSummary } from "@/lib/github/types";
 
 const passing: CiSummary = { state: "passing", total: 3, failing: 0, pending: 0, failingNames: [] };
@@ -43,12 +43,6 @@ describe("stuck PRs", () => {
     expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "clean" }).stuck).toBeUndefined();
   });
 
-  it("explains that Dependabot gave up on old PRs", () => {
-    expect(stuckHelp("dependabot", 95, "conflicts")).toContain("30 days");
-    expect(stuckHelp("dependabot", 3, "conflicts")).not.toContain("30 days");
-    expect(stuckHelp("renovate", 95, "behind")).toContain("Renovate");
-  });
-
   it("ticks Renovate's rebase box once", () => {
     const body = "Some text\n\n---\n\n - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box\n";
     const ticked = tickRenovateRebase(body);
@@ -56,5 +50,31 @@ describe("stuck PRs", () => {
     expect(tickRenovateRebase(ticked as string)).toBe("already");
     expect(tickRenovateRebase("no box here")).toBeNull();
     expect(tickRenovateRebase(null)).toBeNull();
+  });
+});
+
+describe("guided fix for stuck PRs", () => {
+  const at = (min: number) => new Date(Date.UTC(2026, 11, 7, 12, min)).toISOString();
+  const now = new Date(Date.UTC(2026, 11, 7, 13, 0));
+
+  it("finds the last ask and Dependabot's answer to it", () => {
+    const ask = latestBotAsk([
+      { body: "@dependabot rebase", user: { login: "me" }, created_at: at(0) },
+      { body: "Some chat", user: { login: "me" }, created_at: at(1) },
+      { body: "@dependabot recreate", user: { login: "me" }, created_at: at(2) },
+      { body: "Looks like this PR is <b>already</b> up-to-date", user: { login: "dependabot[bot]" }, created_at: at(3) },
+    ]);
+    expect(ask).toEqual({ command: "recreate", at: at(2), reply: "Looks like this PR is already up-to-date" });
+    expect(latestBotAsk([{ body: "lgtm", user: { login: "me" }, created_at: at(0) }])).toBeNull();
+  });
+
+  it("moves from fix to waiting to start over to manual", () => {
+    expect(stuckStep("dependabot", null, false, now)).toBe("fix");
+    expect(stuckStep("dependabot", { command: "rebase", at: at(55), reply: null }, false, now)).toBe("waiting");
+    expect(stuckStep("dependabot", { command: "rebase", at: at(0), reply: null }, false, now)).toBe("start-over");
+    expect(stuckStep("dependabot", { command: "recreate", at: at(55), reply: null }, false, now)).toBe("waiting");
+    expect(stuckStep("dependabot", { command: "recreate", at: at(0), reply: null }, false, now)).toBe("manual");
+    expect(stuckStep("renovate", null, false, now)).toBe("fix");
+    expect(stuckStep("renovate", null, true, now)).toBe("waiting");
   });
 });

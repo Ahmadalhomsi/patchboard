@@ -7,7 +7,7 @@ All notable changes to Patchboard are documented here. The format follows
 ## [Unreleased]
 
 - Repository page: update PRs and Onboard repo now come before the security alerts list, so the controls are at the top.
-- Stuck update PRs (conflicts, or behind their branch) get **Ask … to rebase** and, for Dependabot, **Recreate** buttons. Renovate works through the App; Dependabot needs the new optional `GITHUB_USER_TOKEN`, since it ignores commands from Apps.
+- Stuck update PRs (conflicts, or behind their branch) get a guided fix: **Fix this PR**, then **Start over** if that didn't help, then Dependabot's reply. Renovate works through the App; Dependabot needs the new optional `GITHUB_USER_TOKEN` (it ignores commands from Apps), which the Setup page tests.
 - Dependabot grouped updates are read properly, and count as security fixes when they update a package with an open alert.
 
 - The “require checks” warning on a repository page now only appears when Renovate automerges there, and explains how to keep pushing to the branch yourself.

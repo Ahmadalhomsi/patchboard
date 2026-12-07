@@ -3,97 +3,144 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { askBotAction } from "@/app/(app)/repos/[owner]/[repo]/actions";
-import type { BotCommand } from "@/lib/github/merge-rules";
+import { relativeTime } from "@/lib/format";
+import { DEPENDABOT_REBASE_DAYS, type BotAsk, type BotCommand, type StuckStep } from "@/lib/github/merge-rules";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyCommand } from "./copy-command";
-import { AlertTriangleIcon, CheckCircleIcon, ExternalLinkIcon, RefreshIcon } from "./icons";
+import { AlertTriangleIcon, ClockIcon, ExternalLinkIcon, RefreshIcon } from "./icons";
 
 type Props = {
   owner: string;
   repo: string;
   number: number;
   htmlUrl: string;
+  baseRef: string;
   bot: "dependabot" | "renovate";
-  /** Why the PR is stuck, in plain words. */
-  help: string;
+  step: StuckStep;
+  ask: BotAsk | null;
+  ageDays: number;
   /** Dependabot needs GITHUB_USER_TOKEN; Renovate works through the App. */
   oneClick: boolean;
 };
 
-/** Rebase / Recreate for a stuck update PR, right where the Merge button is. */
-export function BotRebase({ owner, repo, number, htmlUrl, bot, help, oneClick }: Props) {
+/**
+ * A guided fix for an update PR that can't merge because it's out of date.
+ * One obvious next step at a time: Fix → wait → Start over → fix on GitHub.
+ */
+export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, oneClick }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const [confirmRecreate, setConfirmRecreate] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [confirmStartOver, setConfirmStartOver] = useState(false);
+  const name = bot === "renovate" ? "Renovate" : "Dependabot";
 
-  const ask = (command: BotCommand) =>
+  const ask_ = (command: BotCommand) =>
     startTransition(async () => {
+      setError(null);
       const res = await askBotAction({ owner, repo, number, command });
-      setResult(res.ok ? { ok: true, message: res.data.message } : { ok: false, message: res.error });
-      setConfirmRecreate(false);
-      if (res.ok) router.refresh();
+      setConfirmStartOver(false);
+      if (res.ok) {
+        setSent(true);
+        router.refresh(); // the page comes back in the "waiting" step
+      } else {
+        setError(res.error);
+      }
     });
 
-  const asked = result?.ok === true;
+  const command: BotCommand = step === "start-over" ? "recreate" : "rebase";
+  const busyLabel = pending ? "Asking…" : sent ? "Asked" : null;
 
   return (
     <div className="mt-3 rounded-md bg-surface-muted p-3 text-sm">
-      <p className="text-fg-muted">{help}</p>
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        {oneClick ? (
-          <>
+      {step === "fix" ? (
+        <>
+          <p className="text-fg">
+            {baseRef} changed after this PR was made, so it has to be rebuilt before it can merge. {name} does that for
+            you.
+          </p>
+          {bot === "dependabot" && ageDays > DEPENDABOT_REBASE_DAYS ? (
+            <p className="mt-1 text-xs text-fg-subtle">
+              It won&apos;t do it by itself anymore: Dependabot stops after {DEPENDABOT_REBASE_DAYS} days.
+            </p>
+          ) : null}
+        </>
+      ) : step === "waiting" ? (
+        <p className="flex items-start gap-1.5 text-fg">
+          <ClockIcon size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
+          <span>
+            {ask ? `Asked ${name} ${relativeTime(ask.at)}.` : `Asked ${name}.`} Rebuilding takes a few minutes. Press{" "}
+            <strong className="font-semibold">Refresh</strong> at the top to check. Merge turns on when it&apos;s done
+            and checks pass.
+          </span>
+        </p>
+      ) : step === "start-over" ? (
+        <p className="text-fg">
+          Rebuilding didn&apos;t fix it. Next step: <strong className="font-semibold">start over</strong>. Dependabot
+          closes this attempt and makes a fresh PR with the same updates.
+        </p>
+      ) : (
+        <p className="flex items-start gap-1.5 text-fg">
+          <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
+          <span>
+            {name} couldn&apos;t fix this one by itself. Open the PR on GitHub and read its last message; it usually
+            says why (for example, someone edited the PR, or the update needs a change in your code).
+          </span>
+        </p>
+      )}
+
+      {ask?.reply && step !== "fix" ? (
+        <blockquote className="mt-2 border-l border-border pl-3 text-fg-muted">
+          <span className="text-xs text-fg-subtle">{name} replied: </span>
+          {ask.reply}
+        </blockquote>
+      ) : null}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {step === "fix" || step === "start-over" ? (
+          oneClick ? (
             <button
               type="button"
-              className="pb-btn pb-btn-secondary pb-btn-sm"
-              disabled={pending || asked}
-              onClick={() => ask("rebase")}
+              className="pb-btn pb-btn-primary pb-btn-sm"
+              disabled={pending || sent}
+              onClick={() => (step === "start-over" ? setConfirmStartOver(true) : ask_("rebase"))}
             >
               <RefreshIcon size={14} />
-              {asked ? "Asked" : pending ? "Asking…" : `Ask ${bot === "renovate" ? "Renovate" : "Dependabot"} to rebase`}
+              {busyLabel ?? (step === "start-over" ? "Start over" : "Fix this PR")}
             </button>
-            {bot === "dependabot" ? (
-              <button
-                type="button"
-                className="pb-btn pb-btn-ghost pb-btn-sm"
-                disabled={pending || asked}
-                onClick={() => setConfirmRecreate(true)}
-              >
-                Recreate
-              </button>
-            ) : null}
-          </>
-        ) : (
-          <CopyCommand command="@dependabot rebase" />
-        )}
+          ) : (
+            <CopyCommand command={`@dependabot ${command}`} />
+          )
+        ) : null}
         <a href={htmlUrl} className="pb-link ml-auto inline-flex items-center gap-1" rel="noreferrer">
           Open PR on GitHub <ExternalLinkIcon size={12} />
         </a>
       </div>
-      {!oneClick ? (
+
+      {!oneClick && (step === "fix" || step === "start-over") ? (
         <p className="mt-2 text-xs text-fg-subtle">
-          Post that comment on the PR. For one-click buttons here, set <code className="font-mono">GITHUB_USER_TOKEN</code>{" "}
-          (see Setup): Dependabot only takes commands from people, not from Patchboard&apos;s GitHub App.
+          Copy this, paste it as a comment on the PR, and press Refresh here after a few minutes. For a one-click button
+          instead, add <code className="font-mono">GITHUB_USER_TOKEN</code> (see Setup).
         </p>
       ) : null}
-      {result ? (
-        <p role="status" className={`mt-2 flex items-center gap-1.5 ${result.ok ? "text-ok" : "text-risk"}`}>
-          {result.ok ? <CheckCircleIcon size={14} /> : <AlertTriangleIcon size={14} />}
-          <span className="text-fg">{result.message}</span>
+      {error ? (
+        <p role="alert" className="mt-2 flex items-start gap-1.5 text-risk">
+          <AlertTriangleIcon size={14} className="mt-0.5 shrink-0" />
+          <span className="text-fg">{error}</span>
         </p>
       ) : null}
 
       <ConfirmDialog
-        open={confirmRecreate}
-        title={`Recreate PR #${number}?`}
-        confirmLabel="Recreate"
+        open={confirmStartOver}
+        title="Start this PR over?"
+        confirmLabel="Start over"
         busy={pending}
-        onConfirm={() => ask("recreate")}
-        onClose={() => setConfirmRecreate(false)}
+        onConfirm={() => ask_("recreate")}
+        onClose={() => setConfirmStartOver(false)}
       >
         <p className="text-sm text-fg-muted">
-          Dependabot throws the PR&apos;s branch away and builds it again from scratch. Use this when Rebase didn&apos;t
-          help. Any commits someone added to the PR by hand are lost.
+          Dependabot rebuilds PR #{number} from scratch with the same updates. Nothing changes on {baseRef}. Only
+          edits someone made to this PR by hand would be lost.
         </p>
       </ConfirmDialog>
     </div>

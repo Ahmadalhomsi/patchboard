@@ -115,6 +115,13 @@ const state = {
         mergeableState: "dirty",
         body: "Bumps the npm_and_yarn group with 3 updates in the / directory: [axios](https://github.com/axios/axios), [braces](https://github.com/micromatch/braces) and [cookie](https://github.com/jshttp/cookie).\n\nUpdates `axios` from 1.6.0 to 1.7.4\n\nUpdates `braces` from 3.0.2 to 3.0.3\n\nUpdates `cookie` from 0.6.0 to 0.7.0\n",
       }),
+      // Someone already asked for a rebase two hours ago, and it didn't help.
+      pr(3, "Bump undici from 6.19.0 to 6.21.1", {
+        author: "dependabot[bot]",
+        ref: "dependabot/npm_and_yarn/undici-6.21.1",
+        days: 40,
+        mergeableState: "dirty",
+      }),
       pr(17, "Bump fastify from 5.4.0 to 5.5.0", { author: "dependabot[bot]", ref: "dependabot/npm_and_yarn/fastify-5.5.0", days: 4, checks: "failure", mergeableState: "unstable" }),
       pr(15, "chore(deps-dev): bump vitest from 4.1.0 to 4.1.2", { author: "dependabot[bot]", ref: "dependabot/npm_and_yarn/vitest-4.1.2", days: 19 }),
     ],
@@ -220,6 +227,19 @@ async function body(req) {
 
 const trees = new Map();
 
+/** PR comments by "repo#number". api#3 already had a rebase asked for, which didn't help. */
+const comments = {
+  "api#3": [
+    { id: 1, body: "@dependabot rebase", user: { login: "me" }, created_at: ago(0, 2) },
+    {
+      id: 2,
+      body: "Looks like undici is up-to-date now, so this is no longer needed. <details>more</details>",
+      user: { login: "dependabot[bot]" },
+      created_at: ago(0, 2),
+    },
+  ],
+};
+
 // --- One-click setup (GitHub App Manifest flow) ---
 const MOCK_PEM = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -293,6 +313,12 @@ const server = http.createServer(async (req, res) => {
   if ((r = m(/^\/app\/installations\/(\d+)\/access_tokens$/))) {
     return json(res, 201, { token: `ghs_mock${randomBytes(16).toString("hex")}`, expires_at: new Date(now + 3_600_000).toISOString(), permissions: PERMISSIONS, repository_selection: "all" });
   }
+  if (p === "/user") {
+    const auth = req.headers.authorization ?? "";
+    return auth.includes(process.env.MOCK_USER_TOKEN ?? "mock-user-token")
+      ? json(res, 200, { login: "acme-owner" })
+      : json(res, 401, { message: "Bad credentials" });
+  }
   if (p === "/installation/repositories") {
     const repositories = Object.values(state).map((s) => s.repo);
     return json(res, 200, { total_count: repositories.length, repositories });
@@ -347,8 +373,11 @@ const server = http.createServer(async (req, res) => {
     }
     const b = await body(req);
     console.log(`comment on acme/${r[1]}#${q[1]}: ${b.body}`);
-    return json(res, 201, { id: Date.now(), body: b.body });
+    const c = { id: Date.now(), body: b.body, user: { login: "me" }, created_at: new Date().toISOString() };
+    (comments[`${r[1]}#${q[1]}`] ??= []).push(c);
+    return json(res, 201, c);
   }
+  if ((q = rest.match(/^\/issues\/(\d+)\/comments$/))) return json(res, 200, comments[`${r[1]}#${q[1]}`] ?? []);
   if ((q = rest.match(/^\/pulls\/(\d+)$/))) {
     const found = s.pulls.find((x) => x.number === Number(q[1]));
     return found ? json(res, 200, found) : json(res, 404, { message: "Not Found" });

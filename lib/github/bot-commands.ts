@@ -1,6 +1,6 @@
 import "server-only";
 import { Octokit } from "octokit";
-import { invalidate } from "@/lib/cache";
+import { cached, invalidate } from "@/lib/cache";
 import { getGithubApiUrl, getGithubUserToken } from "@/lib/config";
 import { UserFacingError } from "@/lib/write-action";
 import { installationOctokit, type RepoInfo } from "./app";
@@ -83,4 +83,32 @@ export async function askBot(
 
   invalidate(`gh:detail:${repo.fullName.toLowerCase()}`);
   return { message, bot, title: pr.title };
+}
+
+export type UserTokenStatus =
+  | { state: "none" }
+  | { state: "ok"; login: string }
+  | { state: "invalid"; message: string };
+
+/** Live check for the Setup page: does GITHUB_USER_TOKEN work, and whose is it? */
+export async function checkUserToken(): Promise<UserTokenStatus> {
+  const token = getGithubUserToken();
+  if (!token) return { state: "none" };
+  return cached(`gh:user-token`, 300, async (): Promise<UserTokenStatus> => {
+    const apiUrl = getGithubApiUrl();
+    const user = new Octokit({ auth: token, userAgent: "patchboard", ...(apiUrl ? { baseUrl: apiUrl } : {}) });
+    try {
+      const { data } = await user.request("GET /user");
+      return { state: "ok", login: data.login };
+    } catch (err) {
+      const friendly = toFriendlyError(err);
+      return {
+        state: "invalid",
+        message:
+          friendly.kind === "auth"
+            ? "GitHub rejected this token. It may be mistyped or expired: create a new one and replace it."
+            : friendly.message,
+      };
+    }
+  });
 }

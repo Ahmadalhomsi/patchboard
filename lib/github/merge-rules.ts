@@ -79,17 +79,6 @@ export const BOT_COMMANDS: Record<UpdateBot, BotCommand[]> = {
   other: [],
 };
 
-/** What asking the bot does for a stuck PR. The reason line above it already says why it's stuck. */
-export function stuckHelp(bot: UpdateBot, ageDays: number, stuck: "conflicts" | "behind"): string {
-  if (bot === "dependabot") {
-    return ageDays > DEPENDABOT_REBASE_DAYS && stuck === "conflicts"
-      ? `Dependabot stops fixing PRs older than ${DEPENDABOT_REBASE_DAYS} days by itself. Ask it to rebase: it rebuilds the PR in a few minutes and checks run again.`
-      : "Dependabot usually fixes this by itself. Ask it to rebase to do it now.";
-  }
-  if (bot === "renovate") return "Renovate fixes this on its next run. Ask it to rebase to do it now.";
-  return "Fix it on GitHub, then Merge here.";
-}
-
 const RENOVATE_UNCHECKED = "- [ ] <!-- rebase-check -->";
 const RENOVATE_CHECKED = "- [x] <!-- rebase-check -->";
 
@@ -103,4 +92,48 @@ export function tickRenovateRebase(body: string | null | undefined): string | "a
   if (body.includes(RENOVATE_CHECKED)) return "already";
   if (!body.includes(RENOVATE_UNCHECKED)) return null;
   return body.replace(RENOVATE_UNCHECKED, RENOVATE_CHECKED);
+}
+
+/** The last time someone asked Dependabot to rebuild a PR, and what it answered. */
+export type BotAsk = { command: BotCommand; at: string; reply: string | null };
+
+type Comment = { body?: string | null; user?: { login?: string } | null; created_at: string };
+
+const ASK_RE = /^\s*@dependabot\s+(rebase|recreate)\b/i;
+
+export function latestBotAsk(comments: Comment[]): BotAsk | null {
+  let ask: BotAsk | null = null;
+  for (const c of [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const m = (c.body ?? "").match(ASK_RE);
+    if (m) {
+      ask = { command: m[1].toLowerCase() as BotCommand, at: c.created_at, reply: null };
+    } else if (ask && !ask.reply && (c.user?.login ?? "").toLowerCase().startsWith("dependabot")) {
+      const text = (c.body ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      ask.reply = text.length > 280 ? `${text.slice(0, 277)}…` : text;
+    }
+  }
+  return ask;
+}
+
+/** How long to wait for the bot before suggesting the next step. */
+export const BOT_WAIT_MINUTES = 15;
+
+/**
+ * Where a stuck PR is in the "get the bot to fix it" flow:
+ * fix → (waiting) → start-over (Dependabot only) → (waiting) → manual.
+ */
+export type StuckStep = "fix" | "waiting" | "start-over" | "manual";
+
+export function stuckStep(
+  bot: UpdateBot,
+  ask: BotAsk | null,
+  renovateAsked: boolean,
+  now: Date = new Date(),
+): StuckStep {
+  if (bot === "renovate") return renovateAsked ? "waiting" : "fix";
+  if (bot !== "dependabot") return "manual";
+  if (!ask) return "fix";
+  const minutes = (now.getTime() - new Date(ask.at).getTime()) / 60_000;
+  if (minutes < BOT_WAIT_MINUTES) return "waiting";
+  return ask.command === "rebase" ? "start-over" : "manual";
 }

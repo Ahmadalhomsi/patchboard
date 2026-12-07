@@ -5,7 +5,15 @@ import { getSettings } from "@/lib/config";
 import { installationOctokit, listRepos, type InstallationOctokit, type RepoInfo } from "./app";
 import { toFriendlyError } from "./errors";
 import { computeHealth, isStale, normalizeSeverity, summarizeAlerts, summarizeCheckRuns } from "./health";
-import { mergeReadiness, type MergeReadiness } from "./merge-rules";
+import {
+  latestBotAsk,
+  mergeReadiness,
+  stuckStep,
+  tickRenovateRebase,
+  type BotAsk,
+  type MergeReadiness,
+  type StuckStep,
+} from "./merge-rules";
 import { RENOVATE_CONFIG_PATHS } from "./onboarding-files";
 import { classifyUpdatePr, detectBot, explainAlert, explainUpdate, type Explanation, type UpdateClassification } from "./risk";
 import type {
@@ -298,7 +306,24 @@ export type UpdatePrView = UpdatePr & {
   explanation: Explanation;
   checks: CiSummary;
   readiness: MergeReadiness;
+  /** For PRs that need rebuilding: where the guided fix is, and the last ask. */
+  stuck: { step: StuckStep; ask: BotAsk | null } | null;
 };
+
+/** The last "@dependabot rebase/recreate" on a PR, so the page knows what was already tried. */
+async function fetchBotAsk(ctx: Ctx, number: number): Promise<BotAsk | null> {
+  try {
+    const comments = await ctx.octokit.paginate("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      issue_number: number,
+      per_page: 100,
+    });
+    return latestBotAsk(comments);
+  } catch {
+    return null;
+  }
+}
 
 export type RepoDetail = {
   overview: RepoOverview;
@@ -326,12 +351,19 @@ async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[], alertPackages: Reado
         .then((r) => r.data.mergeable_state as string)
         .catch(() => null),
     ]);
+    const readiness = mergeReadiness({ draft: pr.draft, checks, mergeableState });
+    let stuck: UpdatePrView["stuck"] = null;
+    if (readiness.stuck) {
+      const ask = pr.bot === "dependabot" ? await fetchBotAsk(ctx, pr.number) : null;
+      stuck = { step: stuckStep(pr.bot, ask, tickRenovateRebase(pr.body) === "already"), ask };
+    }
     return {
       ...pr,
       classification,
       explanation: explainUpdate(classification),
       checks,
-      readiness: mergeReadiness({ draft: pr.draft, checks, mergeableState }),
+      readiness,
+      stuck,
     };
   });
 }

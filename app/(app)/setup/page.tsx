@@ -8,6 +8,7 @@ import { PROJECT_DOCS_URL } from "@/lib/constants";
 import { getCoolifyState } from "@/lib/coolify";
 import { databaseIsReachable } from "@/lib/db";
 import { getAppInfo, listInstallations, type AppInfo, type InstallationInfo } from "@/lib/github/app";
+import { checkUserToken } from "@/lib/github/bot-commands";
 import { getStoredApp } from "@/lib/github/credentials";
 import { toFriendlyError } from "@/lib/github/errors";
 import { checkPermissions } from "@/lib/github/permissions";
@@ -41,12 +42,25 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
       : null;
   const justInstalled = ["install", "update"].includes(first(params.setup_action) ?? "");
 
-  const [checks, gh, dbOk, coolify] = await Promise.all([
+  const [rawChecks, gh, dbOk, coolify, userToken] = await Promise.all([
     getConfigChecks(),
     getGithubConfig(),
     process.env.DATABASE_URL ? databaseIsReachable() : Promise.resolve(false),
     getCoolifyState(),
+    checkUserToken(),
   ]);
+  // GITHUB_USER_TOKEN gets a live test, not just "is it set".
+  const checks: ConfigCheck[] = rawChecks.map((c) =>
+    c.name !== "GITHUB_USER_TOKEN" || userToken.state === "none"
+      ? c
+      : userToken.state === "ok"
+        ? {
+            ...c,
+            state: "ok",
+            hint: `Works. The “Fix this PR” buttons ask Dependabot as @${userToken.login}. Make sure the token has “Pull requests: Read and write” on your repositories.`,
+          }
+        : { ...c, state: "invalid", hint: userToken.message },
+  );
   const stored = gh.source === "database" ? await getStoredApp() : null;
 
   let app: AppInfo | null = null;
