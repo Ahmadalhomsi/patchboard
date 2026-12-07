@@ -98,3 +98,33 @@ describe("detectBot", () => {
     expect(detectBot("renovate[bot]", "renovate/x", null, "a/b")).toBeNull();
   });
 });
+
+describe("classifyUpdatePr: Dependabot groups", () => {
+  const body = [
+    "Bumps the npm_and_yarn group with 3 updates in the / directory: [next](https://github.com/vercel/next.js), [axios](https://github.com/axios/axios) and [braces](https://github.com/micromatch/braces).",
+    "",
+    "Updates `next` from 14.1.0 to 14.2.10",
+    "<details>",
+    "</details>",
+    "",
+    "Updates `axios` from 1.6.0 to 1.7.4",
+    "",
+    "Updates `braces` from 3.0.2 to 3.0.3",
+  ].join("\n");
+  const grouped = pr("Bump the npm_and_yarn group across 1 directory with 3 updates", {
+    headRef: "dependabot/npm_and_yarn/npm_and_yarn-abc123",
+    body,
+  });
+
+  it("reads the packages and the biggest version jump", () => {
+    const c = classifyUpdatePr(grouped);
+    expect(c.packages).toEqual(["next", "axios", "braces"]);
+    expect(c.updateType).toBe("minor");
+    expect(c.kind).toBe("runtime");
+  });
+
+  it("is a security fix when it updates a package with an open alert", () => {
+    expect(classifyUpdatePr(grouped, new Set(["axios"])).kind).toBe("security");
+    expect(classifyUpdatePr(grouped, new Set(["lodash"])).kind).toBe("runtime");
+  });
+});

@@ -1,6 +1,11 @@
-import type { CiSummary } from "./types";
+import type { CiSummary, UpdateBot } from "./types";
 
-export type MergeReadiness = { canMerge: boolean; reason: string };
+export type MergeReadiness = {
+  canMerge: boolean;
+  reason: string;
+  /** Set when the PR has merge conflicts: the bot has to rebuild it. */
+  conflicted?: boolean;
+};
 
 /**
  * Decides whether the Merge button is enabled. Patchboard only merges when
@@ -37,7 +42,8 @@ export function mergeReadiness(input: {
     case "dirty":
       return {
         canMerge: false,
-        reason: "This PR has merge conflicts. Renovate or Dependabot usually fixes this automatically soon.",
+        reason: "This PR has merge conflicts, so it can't be merged as it is.",
+        conflicted: true,
       };
     case "behind":
       return {
@@ -59,4 +65,29 @@ export function mergeReadiness(input: {
         reason: "GitHub is still working out whether this PR can merge. Refresh in a moment.",
       };
   }
+}
+
+/** Dependabot stops rebasing its PRs once they are this old. */
+export const DEPENDABOT_REBASE_DAYS = 30;
+
+export type ConflictHelp = { text: string; command: string | null };
+
+/** What to do about a conflicted update PR, depending on the bot and its age. */
+export function conflictHelp(bot: UpdateBot, ageDays: number): ConflictHelp {
+  if (bot === "dependabot") {
+    return {
+      text:
+        ageDays > DEPENDABOT_REBASE_DAYS
+          ? `Dependabot stops fixing conflicts on PRs older than ${DEPENDABOT_REBASE_DAYS} days. Post this comment on the PR and it rebuilds it in a few minutes, then Merge here:`
+          : "Dependabot usually fixes this by itself. To do it now, post this comment on the PR, then Merge here:",
+      command: "@dependabot rebase",
+    };
+  }
+  if (bot === "renovate") {
+    return {
+      text: "Renovate rebuilds conflicted PRs on its next run. To do it now, tick the “rebase/retry” checkbox at the bottom of the PR description.",
+      command: null,
+    };
+  }
+  return { text: "Resolve the conflicts on GitHub, then Merge here.", command: null };
 }

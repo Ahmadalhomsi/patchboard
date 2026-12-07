@@ -10,8 +10,10 @@ import { OnboardPanel } from "@/components/onboard-panel";
 import { RefreshButton } from "@/components/refresh-button";
 import { Badge, HealthBadge, SeverityBadge, StatusText } from "@/components/status";
 import { CiCell, LastMergedCell } from "@/components/repo-cells";
+import { CopyCommand } from "@/components/copy-command";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
-import { relativeTime } from "@/lib/format";
+import { daysSince, relativeTime } from "@/lib/format";
+import { conflictHelp } from "@/lib/github/merge-rules";
 import { getGithubWebUrl } from "@/lib/config";
 import { findRepo } from "@/lib/github/app";
 import { toFriendlyError } from "@/lib/github/errors";
@@ -109,10 +111,10 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
 
       {detail.requiredChecks === false && detail.automergeBot ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
 
-      <AlertsSection detail={detail} />
       <UpdatesSection detail={detail} apps={apps} />
-      <DeploymentsSection state={coolify} apps={apps} />
       <OnboardPanel owner={repo.owner} repo={repo.name} defaultBranch={repo.defaultBranch} />
+      <DeploymentsSection state={coolify} apps={apps} />
+      <AlertsSection detail={detail} />
     </div>
   );
 }
@@ -215,7 +217,7 @@ function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: st
           ? `All ${alerts.length} have a fixed version: updating the package closes the alert.`
           : `${fixable} of ${alerts.length} have a fixed version. The rest can't be fixed by updating yet; their cards say what to do.`}
         {securityPrs.length > 0
-          ? ` ${securityPrs.length} security fix ${securityPrs.length === 1 ? "PR is" : "PRs are"} already open below${
+          ? ` ${securityPrs.length} security fix ${securityPrs.length === 1 ? "PR is" : "PRs are"} already open above${
               ready > 0 ? `, ${ready} ready to merge` : ""
             }.`
           : ""}
@@ -233,7 +235,7 @@ function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: st
             <a href={`${getGithubWebUrl()}/settings/security_analysis`} className="pb-link" rel="noreferrer">
               your account&apos;s security settings
             </a>{" "}
-            (<em>Enable all</em>). Or use <em>Onboard repo</em> below and install the Renovate app: Renovate opens
+            (<em>Enable all</em>). Or use <em>Onboard repo</em> above and install the Renovate app: Renovate opens
             security fixes too, and keeps every other dependency up to date.
           </span>
         </li>
@@ -364,6 +366,22 @@ function UpdateItem({
           deployNote={deployNote}
         />
       </div>
+      {pr.readiness.conflicted ? <ConflictHelp pr={pr} /> : null}
     </li>
+  );
+}
+
+function ConflictHelp({ pr }: { pr: UpdatePrView }) {
+  const help = conflictHelp(pr.bot, daysSince(pr.createdAt));
+  return (
+    <div className="mt-3 rounded-md bg-surface-muted p-3 text-sm">
+      <p className="text-fg-muted">{help.text}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        {help.command ? <CopyCommand command={help.command} /> : null}
+        <a href={pr.htmlUrl} className="pb-link inline-flex items-center gap-1" rel="noreferrer">
+          Open PR #{pr.number} on GitHub <ExternalLinkIcon size={12} />
+        </a>
+      </div>
+    </div>
   );
 }

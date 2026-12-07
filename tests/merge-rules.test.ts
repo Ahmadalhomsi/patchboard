@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeReadiness } from "@/lib/github/merge-rules";
+import { conflictHelp, mergeReadiness } from "@/lib/github/merge-rules";
 import type { CiSummary } from "@/lib/github/types";
 
 const passing: CiSummary = { state: "passing", total: 3, failing: 0, pending: 0, failingNames: [] };
@@ -33,5 +33,19 @@ describe("mergeReadiness", () => {
 
   it("refuses drafts", () => {
     expect(mergeReadiness({ draft: true, checks: passing, mergeableState: "clean" }).canMerge).toBe(false);
+  });
+});
+
+describe("conflicts", () => {
+  it("flags conflicted PRs", () => {
+    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "dirty" }).conflicted).toBe(true);
+    expect(mergeReadiness({ draft: false, checks: passing, mergeableState: "clean" }).conflicted).toBeUndefined();
+  });
+
+  it("tells you to ask Dependabot, and why when it gave up", () => {
+    expect(conflictHelp("dependabot", 95)).toMatchObject({ command: "@dependabot rebase" });
+    expect(conflictHelp("dependabot", 95).text).toContain("30 days");
+    expect(conflictHelp("dependabot", 3).text).not.toContain("30 days");
+    expect(conflictHelp("renovate", 95).command).toBeNull();
   });
 });

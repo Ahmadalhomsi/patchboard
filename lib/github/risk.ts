@@ -126,10 +126,33 @@ function extractPackages(title: string, body: string): string[] {
     const name = m[1].toLowerCase();
     if (!["package", "update", "change", "type", "---", "datasource"].includes(name)) found.add(name);
   }
+  // Dependabot groups: "Updates `next` from 14.1.0 to 14.2.10"
+  for (const m of body.matchAll(DEPENDABOT_GROUP_LINE)) found.add(m[1].toLowerCase());
   return [...found];
 }
 
-export function classifyUpdatePr(pr: Pick<UpdatePr, "title" | "headRef" | "labels" | "body">): UpdateClassification {
+const DEPENDABOT_GROUP_LINE = /^Updates\s+`(@?[\w.-]+(?:\/[\w.-]+)?)`\s+from\s+v?(\S+?)\s+to\s+v?(\S+?)\s*$/gm;
+const TYPE_RANK: Record<UpdateType, number> = { unknown: 0, patch: 1, minor: 2, major: 3 };
+
+/** The biggest version jump among a Dependabot group's updates. */
+function groupUpdateType(body: string): UpdateType {
+  let worst: UpdateType = "unknown";
+  for (const m of body.matchAll(DEPENDABOT_GROUP_LINE)) {
+    const t = compareUpdateType(m[2], m[3]);
+    if (TYPE_RANK[t] > TYPE_RANK[worst]) worst = t;
+  }
+  return worst;
+}
+
+/**
+ * `alertPackages`: lowercase names of packages with open security alerts in
+ * this repo. An update that touches one of them is a security fix even when the
+ * bot didn't label it (Dependabot's grouped security updates aren't labelled).
+ */
+export function classifyUpdatePr(
+  pr: Pick<UpdatePr, "title" | "headRef" | "labels" | "body">,
+  alertPackages: ReadonlySet<string> = new Set(),
+): UpdateClassification {
   const title = pr.title;
   const body = pr.body ?? "";
   const labels = pr.labels.map((l) => l.toLowerCase());
@@ -148,10 +171,14 @@ export function classifyUpdatePr(pr: Pick<UpdatePr, "title" | "headRef" | "label
   else if (bodyType) updateType = bodyType as UpdateType;
   else if (fromTo) updateType = compareUpdateType(fromTo[1], fromTo[2]);
   else if (arrow) updateType = compareUpdateType(arrow[1], arrow[2]);
+  else if (groupUpdateType(body) !== "unknown") updateType = groupUpdateType(body);
   else if (/\bto v?\d+\s*(?:\(|$)/i.test(title)) updateType = "major"; // Renovate: "to v5"
 
   const isSecurity =
-    labels.includes("security") || /\[security\]/i.test(title) || /security/i.test(branch);
+    labels.includes("security") ||
+    /\[security\]/i.test(title) ||
+    /security/i.test(branch) ||
+    packages.some((p) => alertPackages.has(p));
   const isLockfile = /lock\s?file maintenance/i.test(title);
   const isCi =
     branch.includes("github-actions") ||

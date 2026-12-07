@@ -312,9 +312,9 @@ export type RepoDetail = {
   automergeBot: boolean | null;
 };
 
-async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[]): Promise<UpdatePrView[]> {
+async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[], alertPackages: ReadonlySet<string>): Promise<UpdatePrView[]> {
   return mapLimit(prs, 4, async (pr) => {
-    const classification = classifyUpdatePr(pr);
+    const classification = classifyUpdatePr(pr, alertPackages);
     const [checks, mergeableState] = await Promise.all([
       fetchChecks(ctx, pr.headSha),
       ctx.octokit
@@ -351,7 +351,8 @@ export async function getRepoDetail(repo: RepoInfo): Promise<RepoDetail> {
       fetchRequiredChecks(ctx),
       fetchHasAutomergeBot(ctx),
     ]);
-    const updatePrs = prs.ok ? await loadUpdatePrViews(ctx, prs.prs) : [];
+    const alertPackages = new Set(alertResult.alerts.map((a) => a.packageName.toLowerCase()));
+    const updatePrs = prs.ok ? await loadUpdatePrViews(ctx, prs.prs, alertPackages) : [];
     return {
       overview,
       alerts: alertResult.alerts.map((a) => ({ ...a, explanation: explainAlert(a) })),
