@@ -387,18 +387,15 @@ function UpdatesSection({
                 })}
                 label={`Copy prompt: all ${bundle.length} in one commit`}
               />
-              <p className="text-xs text-fg-subtle">
-                Next time: turn on <em>Grouped security updates</em> in the{" "}
-                <a
-                  href={`${overview.repo.htmlUrl}/settings/security_analysis`}
-                  className="pb-link"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  repository&apos;s security settings
-                </a>{" "}
-                and Dependabot opens one PR per package manager instead, so one Merge, one deploy.
-              </p>
+              {dependabot?.grouped === false ? (
+                <div className="space-y-2 border-t border-border pt-3">
+                  <p className="text-fg-muted">
+                    To stop this from happening again: group fix PRs, so Dependabot opens one PR per package manager
+                    (one Merge, one deploy). Adds <code className="font-mono">.github/dependabot.yml</code> in one commit.
+                  </p>
+                  <EnableDependabotButton fullName={overview.repo.fullName} mode="group" />
+                </div>
+              ) : null}
             </div>
           ) : null}
           <ul className="space-y-3">
@@ -546,14 +543,14 @@ function NoUpdatePrs({
               (and Fix this PR if one gets stuck).{promptHint}
             </span>
           </p>
-          {alerts >= 10 ? (
-            <p className="pl-6 text-fg-muted">
-              With {alerts} alerts, turn on <em>Grouped security updates</em> in the{" "}
-              <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
-                repository&apos;s security settings
-              </a>{" "}
-              to get one PR per package manager instead of one per package.
-            </p>
+          {alerts >= 2 && dependabot?.grouped === false ? (
+            <div className="space-y-2 pl-6">
+              <p className="text-fg-muted">
+                With {alerts} alerts, group the fix PRs first: one PR per package manager instead of one per package, so
+                one Merge and one deploy. (Adds <code className="font-mono">.github/dependabot.yml</code> in one commit.)
+              </p>
+              <EnableDependabotButton fullName={repo.fullName} mode="group" />
+            </div>
           ) : null}
           <p className="pl-6 text-fg-muted">
             Dependabot skips alerts it can&apos;t fix with a simple update (for example, ones that need a new major

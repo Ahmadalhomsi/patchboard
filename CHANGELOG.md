@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- **Group fix PRs** in bulk on the Repositories page (and from a repo page): Dependabot opens one fix PR per package manager instead of one per package, so one merge and one deploy. GitHub has no API for its grouping switch, so Patchboard adds `.github/dependabot.yml` with a security-updates group (one commit per repo; version updates stay off; repos with their own file are left alone). **Turn on Dependabot** now groups by default too.
+
 - With two or more Dependabot PRs, the repo page offers **Copy prompt: all N in one commit**: a coding agent applies every PR at once, so there is one change and one deploy instead of a merge, a rebuild and a deploy per PR.
 
 - After a merge, the other update PRs say the bot is rebuilding them instead of a vague "still working out", GitHub is asked twice for their state, and a tip explains merging one at a time (or grouping them into one PR).

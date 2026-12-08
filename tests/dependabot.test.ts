@@ -6,6 +6,7 @@ const s = (alerts: boolean | null, securityUpdates: boolean | null, paused = fal
   alerts,
   securityUpdates,
   paused,
+  grouped: false,
 });
 
 describe("dependabotState", () => {

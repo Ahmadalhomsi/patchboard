@@ -20,6 +20,7 @@ const ACTION_LABELS: Record<string, string> = {
   "github.disconnect": "Disconnect GitHub",
   "repos.preferences": "Change tracked repositories",
   "repos.dependabot": "Turn on Dependabot",
+  "repos.dependabot-group": "Group Dependabot fix PRs",
 };
 
 const RESULT_STATE = {

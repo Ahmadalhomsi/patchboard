@@ -5,9 +5,11 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   enableDependabotAction,
   getDependabotStatusAction,
+  groupDependabotAction,
   saveRepoPrefsAction,
 } from "@/app/(app)/repositories/actions";
 import {
+  canGroup,
   DEPENDABOT_STATE_LABEL,
   dependabotState,
   needsTurningOn,
@@ -69,6 +71,8 @@ export function RepoManager({
   const [enableTargets, setEnableTargets] = useState<string[] | null>(null);
   const [enabling, startEnabling] = useTransition();
   const [enableMessage, setEnableMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [groupToo, setGroupToo] = useState(true);
+  const [groupTargets, setGroupTargets] = useState<string[] | null>(null);
 
   const loadDependabot = async (names: string[]) => {
     const res = await getDependabotStatusAction({ repos: names });
@@ -95,7 +99,7 @@ export function RepoManager({
   const enable = (names: string[]) =>
     startEnabling(async () => {
       setEnableMessage(null);
-      const res = await enableDependabotAction({ repos: names });
+      const res = await enableDependabotAction({ repos: names, group: groupToo });
       // Reload the statuses first, so the message and the table agree.
       await loadDependabot(names);
       setEnableTargets(null);
@@ -112,6 +116,16 @@ export function RepoManager({
     return !query || r.fullName.toLowerCase().includes(query.toLowerCase());
   });
   const inactiveTracked = repos.filter((r) => prefs[r.fullName].tracked && isInactive(r, now));
+  const group = (names: string[]) =>
+    startEnabling(async () => {
+      setEnableMessage(null);
+      const res = await groupDependabotAction({ repos: names });
+      await loadDependabot(names);
+      setGroupTargets(null);
+      setEnableMessage(res.ok ? { ok: true, text: res.data.message } : { ok: false, text: res.error });
+    });
+
+  const visibleUngrouped = dependabot ? visible.filter((r) => canGroup(dependabot[r.fullName])).map((r) => r.fullName) : [];
   const visibleWithoutDependabot = dependabot
     ? visible.filter((r) => needsTurningOn(dependabot[r.fullName])).map((r) => r.fullName)
     : [];
@@ -252,6 +266,15 @@ export function RepoManager({
               ? `Turn on Dependabot (${visibleWithoutDependabot.length})`
               : "Turn on Dependabot"}
         </button>
+        <button
+          type="button"
+          className="pb-btn pb-btn-secondary pb-btn-sm"
+          onClick={() => setGroupTargets(visibleUngrouped)}
+          disabled={visibleUngrouped.length === 0 || enabling}
+          title="Have Dependabot open one fix PR per package manager instead of one per package"
+        >
+          Group fix PRs{dependabot ? ` (${visibleUngrouped.length})` : ""}
+        </button>
       </div>
 
       {enableMessage ? (
@@ -346,6 +369,7 @@ export function RepoManager({
                         loading={dependabot === null && !dependabotError}
                         canEnable={Boolean(dependabotManager) && !enabling}
                         onEnable={() => setEnableTargets([r.fullName])}
+                        onGroup={enabling ? undefined : () => setGroupTargets([r.fullName])}
                       />
                     </td>
                     <td className="py-2 pl-3 pr-4">
@@ -395,16 +419,62 @@ export function RepoManager({
             </li>
           </ul>
           <p>
-            Your code isn&apos;t changed, and only these repositories are affected, not your whole account.{" "}
+            Your app&apos;s code isn&apos;t changed, and only these repositories are affected, not your whole account.{" "}
             {dependabotManager?.kind === "token"
               ? `GitHub records the change as @${dependabotManager.login}.`
               : "The change is made with Patchboard's GitHub App."}{" "}
             You can turn it off again in each repository&apos;s settings.
           </p>
+          <label className="flex items-start gap-2 rounded-md border border-border p-3 text-fg">
+            <input
+              type="checkbox"
+              checked={groupToo}
+              onChange={(e) => setGroupToo(e.target.checked)}
+              className="mt-0.5 size-4 accent-[var(--pb-fg)]"
+            />
+            <span>
+              Also group fix PRs: one PR per package manager instead of one per package, so one merge and one deploy.
+              <span className="block text-xs text-fg-muted">
+                Adds <code className="font-mono">.github/dependabot.yml</code> to each default branch (one commit each;
+                a repo Coolify deploys on push rebuilds once). Repos with their own file are left alone.
+              </span>
+            </span>
+          </label>
           {enableTargets && enableTargets.length > 1 ? (
             <p className="text-xs text-fg-subtle">
               {enableTargets.slice(0, 8).join(", ")}
               {enableTargets.length > 8 ? ` and ${enableTargets.length - 8} more` : ""}
+            </p>
+          ) : null}
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={groupTargets !== null}
+        title={`Group fix PRs for ${groupTargets?.length ?? 0} ${groupTargets?.length === 1 ? "repository" : "repositories"}?`}
+        confirmLabel="Group fix PRs"
+        busy={enabling}
+        onConfirm={() => groupTargets && group(groupTargets)}
+        onClose={() => setGroupTargets(null)}
+      >
+        <div className="space-y-3 text-sm text-fg-muted">
+          <p>
+            Dependabot then opens <span className="text-fg">one fix PR per package manager</span> instead of one per
+            package: one merge, one deploy, and no waiting for the others to be rebuilt.
+          </p>
+          <p>
+            GitHub has no API for its &ldquo;Grouped security updates&rdquo; switch, so Patchboard adds a small{" "}
+            <code className="font-mono">.github/dependabot.yml</code> to each repository&apos;s default branch (one commit
+            each). It only groups security fixes; it doesn&apos;t turn on routine version updates. Delete the file to undo.
+          </p>
+          <p>
+            If Coolify deploys one of these repositories on every push, it rebuilds once for this commit. Repositories
+            that already have their own <code className="font-mono">dependabot.yml</code> are left alone and listed.
+          </p>
+          {groupTargets && groupTargets.length > 1 ? (
+            <p className="text-xs text-fg-subtle">
+              {groupTargets.slice(0, 8).join(", ")}
+              {groupTargets.length > 8 ? ` and ${groupTargets.length - 8} more` : ""}
             </p>
           ) : null}
         </div>
@@ -476,11 +546,13 @@ function DependabotCell({
   loading,
   canEnable,
   onEnable,
+  onGroup,
 }: {
   status: DependabotStatus | undefined;
   loading: boolean;
   canEnable: boolean;
   onEnable: () => void;
+  onGroup?: () => void;
 }) {
   if (loading) return <span className="text-fg-subtle">Checking…</span>;
   const state = dependabotState(status);
@@ -503,6 +575,16 @@ function DependabotCell({
       <span className={tone} title={title}>
         {state === "unknown" && status?.alerts === true ? "Alerts on" : DEPENDABOT_STATE_LABEL[state]}
       </span>
+      {state === "on" && status?.grouped ? (
+        <span className="text-xs text-fg-subtle" title="Fix PRs are grouped: one per package manager">
+          grouped
+        </span>
+      ) : null}
+      {canGroup(status) && onGroup ? (
+        <button type="button" className="text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline" onClick={onGroup}>
+          Group
+        </button>
+      ) : null}
       {state !== "on" && canEnable ? (
         <button type="button" className="text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline" onClick={onEnable}>
           Turn on

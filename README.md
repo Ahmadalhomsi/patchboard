@@ -329,6 +329,14 @@ account. GitHub only lets repository admins change this, and Patchboard's App do
 so add *Administration: Read and write* to `GITHUB_USER_TOKEN` (limit the token to the repositories you want). If
 you'd rather, you can grant the App *Administration* yourself; Patchboard uses it when it's there.
 
+**Can Dependabot open one PR instead of many?**
+Yes: **Group fix PRs** on the Repositories page (or on a repo page). Dependabot then puts all security fixes for a
+package manager into one pull request, so you merge once and Coolify deploys once, instead of merging one by one
+while Dependabot rebuilds the rest after each merge. GitHub has no API for its "Grouped security updates" switch, so
+Patchboard commits a small `.github/dependabot.yml` with a security-updates group to each repository's default
+branch (version updates stay off; delete the file to undo). Repositories with their own `dependabot.yml` are left
+alone. **Turn on Dependabot** groups by default too. Only the App's Contents permission is needed.
+
 **What does the "Checks" column mean?**
 The result of GitHub Actions (or other CI) on the latest commit of each repository's default branch: do the
 tests and build pass? It has nothing to do with deployments; with the Coolify integration on, deployments get

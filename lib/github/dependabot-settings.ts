@@ -3,6 +3,12 @@ import { cached, invalidate } from "@/lib/cache";
 import { mapLimit } from "@/lib/concurrency";
 import { getGithubUserToken } from "@/lib/config";
 import type { DependabotStatus, EnableResult } from "@/lib/dependabot";
+import {
+  DEPENDABOT_CONFIG_PATHS,
+  detectEcosystems,
+  groupedSecurityConfig,
+  groupsSecurityUpdates,
+} from "@/lib/dependabot-config";
 import { installationOctokit, listInstallations, type InstallationOctokit, type RepoInfo } from "./app";
 import { checkUserToken, userOctokit } from "./bot-commands";
 import { toFriendlyError } from "./errors";
@@ -70,14 +76,51 @@ async function readSecurityUpdates(repo: RepoInfo): Promise<{ enabled: boolean |
   return { enabled: null, paused: false };
 }
 
+/** The repository's .github/dependabot.yml, read with the App (Contents permission). */
+async function readConfig(repo: RepoInfo): Promise<{ path: string; text: string } | null> {
+  const octokit = await installationOctokit(repo.installationId);
+  for (const path of DEPENDABOT_CONFIG_PATHS) {
+    try {
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+        owner: repo.owner,
+        repo: repo.name,
+        path,
+        ref: repo.defaultBranch,
+      });
+      if (!Array.isArray(data) && data.type === "file" && "content" in data) {
+        return { path, text: Buffer.from(data.content, "base64").toString("utf8") };
+      }
+    } catch (err) {
+      if (toFriendlyError(err).kind !== "not-found") throw err;
+    }
+  }
+  return null;
+}
+
+async function readGrouped(repo: RepoInfo): Promise<boolean | null> {
+  try {
+    const config = await readConfig(repo);
+    if (!config) return false;
+    // A repository with its own dependabot.yml is grouped only if that file says so;
+    // otherwise "unknown" (null), since Patchboard won't edit someone's config.
+    return groupsSecurityUpdates(config.text) ? true : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getDependabotStatuses(repos: RepoInfo[]): Promise<DependabotStatus[]> {
   return mapLimit(repos, 8, (repo) =>
     cached(
       key(repo),
       600,
       async (): Promise<DependabotStatus> => {
-        const [alerts, updates] = await Promise.all([readAlertsEnabled(repo), readSecurityUpdates(repo)]);
-        return { fullName: repo.fullName, alerts, securityUpdates: updates.enabled, paused: updates.paused };
+        const [alerts, updates, grouped] = await Promise.all([
+          readAlertsEnabled(repo),
+          readSecurityUpdates(repo),
+          readGrouped(repo),
+        ]);
+        return { fullName: repo.fullName, alerts, securityUpdates: updates.enabled, paused: updates.paused, grouped };
       },
       { staleSeconds: 3600 },
     ),
@@ -111,8 +154,86 @@ async function enableOne(repo: RepoInfo): Promise<EnableResult> {
   return { fullName: repo.fullName, ok: false, error: lastError };
 }
 
-export async function enableDependabot(repos: RepoInfo[]): Promise<EnableResult[]> {
-  const results = await mapLimit(repos, 4, enableOne);
+/**
+ * Groups fix PRs by committing a .github/dependabot.yml with a security-updates
+ * group to the default branch (GitHub has no API for the grouping switch).
+ * Repositories with their own dependabot.yml are left alone.
+ */
+async function groupOne(repo: RepoInfo): Promise<EnableResult> {
+  try {
+    const existing = await readConfig(repo);
+    if (existing) {
+      return groupsSecurityUpdates(existing.text)
+        ? { fullName: repo.fullName, ok: true }
+        : {
+            fullName: repo.fullName,
+            ok: false,
+            error: `It has its own ${existing.path}, which Patchboard doesn't change: add a security-updates group to it by hand.`,
+          };
+    }
+    const octokit = await installationOctokit(repo.installationId);
+    const list = async (path: string) => {
+      try {
+        const { data } = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+          owner: repo.owner,
+          repo: repo.name,
+          path,
+          ref: repo.defaultBranch,
+        });
+        return Array.isArray(data) ? data.map((e) => e.name) : [];
+      } catch (err) {
+        if (toFriendlyError(err).kind === "not-found") return [];
+        throw err;
+      }
+    };
+    const root = await list("");
+    const hasWorkflows = root.includes(".github") && (await list(".github")).includes("workflows");
+    const ecosystems = detectEcosystems(root, hasWorkflows);
+    if (ecosystems.length === 0) {
+      return { fullName: repo.fullName, ok: false, error: "No package manager files found at the repository root." };
+    }
+    await octokit.request("PUT /repos/{owner}/{repo}/contents/{path}", {
+      owner: repo.owner,
+      repo: repo.name,
+      path: DEPENDABOT_CONFIG_PATHS[0],
+      branch: repo.defaultBranch,
+      // [skip ci]: a config-only change doesn't need a CI run.
+      message: "chore: group Dependabot security updates into one PR per package manager [skip ci]",
+      content: Buffer.from(groupedSecurityConfig(ecosystems)).toString("base64"),
+    });
+    return { fullName: repo.fullName, ok: true };
+  } catch (err) {
+    const friendly = toFriendlyError(err);
+    return {
+      fullName: repo.fullName,
+      ok: false,
+      error:
+        friendly.kind === "permission" || friendly.kind === "validation"
+          ? `GitHub refused to add .github/dependabot.yml to ${repo.defaultBranch} (protected branch, or the App lacks Contents: write).`
+          : friendly.message,
+    };
+  }
+}
+
+function invalidateRepo(repo: RepoInfo) {
+  invalidate(key(repo));
+  invalidate(`gh:overview:${repo.fullName.toLowerCase()}`);
+  invalidate(`gh:detail:${repo.fullName.toLowerCase()}`);
+}
+
+export async function groupDependabot(repos: RepoInfo[]): Promise<EnableResult[]> {
+  const results = await mapLimit(repos, 4, groupOne);
+  repos.forEach(invalidateRepo);
+  return results;
+}
+
+export async function enableDependabot(repos: RepoInfo[], opts: { group: boolean }): Promise<EnableResult[]> {
+  const results = await mapLimit(repos, 4, async (repo) => {
+    const on = await enableOne(repo);
+    if (!on.ok || !opts.group) return on;
+    const grouped = await groupOne(repo);
+    return grouped.ok ? on : { ...grouped, error: `Turned on, but not grouped: ${grouped.error}` };
+  });
   for (const repo of repos) {
     invalidate(key(repo));
     invalidate(`gh:overview:${repo.fullName.toLowerCase()}`);

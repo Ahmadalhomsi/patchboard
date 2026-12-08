@@ -148,6 +148,9 @@ const state = {
     packageJson: { name: "api", private: true, scripts: { build: "tsc -p .", typecheck: "tsc --noEmit", test: "vitest" } },
   },
   docs: {
+    securityUpdates: true,
+    // Has its own dependabot.yml without a security group: Patchboard must leave it alone.
+    dependabotYml: "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n",
     repo: repo("docs", { private: false }),
     alerts: [],
     pulls: [
@@ -460,6 +463,20 @@ const server = http.createServer(async (req, res) => {
   if (rest.startsWith("/rules/branches/")) return json(res, 200, []);
   if ((q = rest.match(/^\/contents\/?(.*)$/))) {
     const path = decodeURIComponent(q[1]);
+    s.written ??= {};
+    if (req.method === "PUT") {
+      const b = await body(req);
+      if (s.written[path] || (path === ".github/dependabot.yml" && s.dependabotYml)) {
+        return json(res, 422, { message: "Invalid request. \"sha\" wasn't supplied." });
+      }
+      s.written[path] = Buffer.from(b.content, "base64").toString("utf8");
+      console.log(`wrote acme/${r[1]}/${path} on ${b.branch}: ${b.message}`);
+      return json(res, 201, { content: { path }, commit: { sha: sha() } });
+    }
+    const stored = s.written[path] ?? (path === ".github/dependabot.yml" ? s.dependabotYml : undefined);
+    if (stored) {
+      return json(res, 200, { type: "file", name: path.split("/").pop(), content: Buffer.from(stored).toString("base64"), encoding: "base64" });
+    }
     if (path === "") return json(res, 200, s.files.map((name) => ({ name, type: "file" })));
     if (path === ".github") return json(res, 200, [{ name: "workflows", type: "dir" }]);
     if (path === ".github/workflows") return json(res, 200, s.workflows.map((name) => ({ name, type: "file" })));

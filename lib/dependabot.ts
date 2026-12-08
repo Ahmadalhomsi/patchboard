@@ -12,7 +12,14 @@ export type DependabotStatus = {
   alerts: boolean | null;
   securityUpdates: boolean | null;
   paused: boolean;
+  /** Fix PRs grouped by a .github/dependabot.yml security group (null = couldn't read it). */
+  grouped: boolean | null;
 };
+
+/** Dependabot is on but opens one PR per package: worth grouping. */
+export function canGroup(s: DependabotStatus | undefined): boolean {
+  return Boolean(s && s.alerts === true && s.securityUpdates === true && s.grouped === false);
+}
 
 export type DependabotState = "on" | "partial" | "off" | "unknown";
 
@@ -46,15 +53,20 @@ const fullName = z
   }, "Invalid repository name.");
 
 export const dependabotReposSchema = z.object({ repos: z.array(fullName).min(1).max(500) });
+export const enableDependabotSchema = dependabotReposSchema.extend({ group: z.boolean().default(true) });
 
 export type EnableResult = { fullName: string; ok: boolean; error?: string };
 
-export function describeEnableResults(results: EnableResult[], via: string): string {
+export function describeEnableResults(
+  results: EnableResult[],
+  via: string,
+  done = "Turned on Dependabot for",
+): string {
   const ok = results.filter((r) => r.ok);
   const failed = results.filter((r) => !r.ok);
   const parts: string[] = [];
   if (ok.length > 0) {
-    parts.push(`Turned on Dependabot for ${ok.length} ${ok.length === 1 ? "repository" : "repositories"} (${via}).`);
+    parts.push(`${done} ${ok.length} ${ok.length === 1 ? "repository" : "repositories"} (${via}).`);
   }
   if (failed.length > 0) {
     const reasons = [...new Set(failed.map((f) => f.error ?? "unknown error"))];

@@ -1,9 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { dependabotReposSchema, describeEnableResults, type DependabotStatus, type EnableResult } from "@/lib/dependabot";
+import {
+  dependabotReposSchema,
+  describeEnableResults,
+  enableDependabotSchema,
+  type DependabotStatus,
+  type EnableResult,
+} from "@/lib/dependabot";
 import { listRepos } from "@/lib/github/app";
-import { dependabotManager, enableDependabot, getDependabotStatuses } from "@/lib/github/dependabot-settings";
+import {
+  dependabotManager,
+  enableDependabot,
+  getDependabotStatuses,
+  groupDependabot,
+} from "@/lib/github/dependabot-settings";
 import { toFriendlyError } from "@/lib/github/errors";
 import { logError } from "@/lib/log";
 import { readLimiter } from "@/lib/rate-limit";
@@ -67,7 +78,7 @@ export async function enableDependabotAction(
 ): Promise<ActionResult<{ message: string; results: EnableResult[] }>> {
   return runWriteAction({
     action: "repos.dependabot",
-    schema: dependabotReposSchema,
+    schema: enableDependabotSchema,
     input,
     describe: (i) => ({ target: `${i.repos.length} ${i.repos.length === 1 ? "repository" : "repositories"}` }),
     run: async (i) => {
@@ -79,8 +90,33 @@ export async function enableDependabotAction(
           "Turning on Dependabot needs admin rights on the repositories. Give GITHUB_USER_TOKEN “Administration: Read and write” (see Setup).",
         );
       }
-      const results = await enableDependabot(repos);
+      const results = await enableDependabot(repos, { group: i.group });
       const message = describeEnableResults(results, manager.kind === "token" ? `as @${manager.login}` : "with the GitHub App");
+      revalidatePath("/", "layout");
+      if (results.every((r) => !r.ok)) throw new UserFacingError(message);
+      return { data: { message, results }, detail: message };
+    },
+  });
+}
+
+/**
+ * Groups Dependabot fix PRs (one per package manager) by adding
+ * .github/dependabot.yml to each repository. Only needs the App's Contents
+ * permission. Audited.
+ */
+export async function groupDependabotAction(
+  input: unknown,
+): Promise<ActionResult<{ message: string; results: EnableResult[] }>> {
+  return runWriteAction({
+    action: "repos.dependabot-group",
+    schema: dependabotReposSchema,
+    input,
+    describe: (i) => ({ target: `${i.repos.length} ${i.repos.length === 1 ? "repository" : "repositories"}` }),
+    run: async (i) => {
+      const repos = await knownRepos(i.repos);
+      if (repos.length === 0) throw new UserFacingError("The GitHub App can't see these repositories. Refresh the page.");
+      const results = await groupDependabot(repos);
+      const message = describeEnableResults(results, "added .github/dependabot.yml", "Grouped fix PRs for");
       revalidatePath("/", "layout");
       if (results.every((r) => !r.ok)) throw new UserFacingError(message);
       return { data: { message, results }, detail: message };
