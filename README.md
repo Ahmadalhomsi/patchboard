@@ -304,6 +304,13 @@ The bot has to rebuild it. Under that PR, Patchboard walks you through it one st
    updates.
 3. If that fails too, Patchboard shows Dependabot's reply and links to the PR, which usually says why.
 
+If the bot ignores the requests entirely (no 👍 on the comment), Patchboard says so and offers **Copy fix prompt**: a
+ready-made prompt for Claude Code (or another coding agent) opened in the project. It lists every open alert with
+the version that fixes it, plus the stuck PRs' updates, and asks the agent to update them with the project's own
+package manager (`pnpm audit --fix=update` / `npm audit fix` first, overrides only as a last resort), check the
+build and tests, and push. The same button is on the security alerts list. Note that `pnpm up <pkg>@<version>`
+only works for packages listed in package.json; for indirect ones it fails, which is why the prompt doesn't rely on it.
+
 If someone pushed their own commits to the bot's branch (for example by merging another PR into it), the bot won't
 rebase it anymore, and Patchboard won't merge it, since that would also ship those changes. Patchboard lists those
 commits and whether each is already on your default branch; once they are (or you don't need them), **Start over**.

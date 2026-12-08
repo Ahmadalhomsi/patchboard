@@ -11,6 +11,8 @@ import { RefreshButton } from "@/components/refresh-button";
 import { Badge, HealthBadge, SeverityBadge, StatusText } from "@/components/status";
 import { CiCell, LastMergedCell } from "@/components/repo-cells";
 import { BotRebase } from "@/components/bot-rebase";
+import { FixPromptButton } from "@/components/fix-prompt";
+import { buildFixPrompt } from "@/lib/fix-prompt";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
 import { daysSince, relativeTime } from "@/lib/format";
 import { getGithubUserToken, getGithubWebUrl } from "@/lib/config";
@@ -47,6 +49,17 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
   const { overview } = detail;
   const { repo } = overview;
   const apps = appsForRepo(coolify, repo.fullName);
+  const fixPrompt =
+    detail.alerts.length > 0
+      ? buildFixPrompt({
+          fullName: repo.fullName,
+          defaultBranch: repo.defaultBranch,
+          alerts: detail.alerts,
+          stuckPrs: detail.updatePrs
+            .filter((p) => p.stuck)
+            .map((p) => ({ number: p.number, title: p.title, updates: p.classification.updates })),
+        })
+      : null;
 
   return (
     <div className="space-y-10">
@@ -110,10 +123,10 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
 
       {detail.requiredChecks === false && detail.automergeBot ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
 
-      <UpdatesSection detail={detail} apps={apps} />
+      <UpdatesSection detail={detail} apps={apps} fixPrompt={fixPrompt} />
       <OnboardPanel owner={repo.owner} repo={repo.name} defaultBranch={repo.defaultBranch} />
       <DeploymentsSection state={coolify} apps={apps} />
-      <AlertsSection detail={detail} />
+      <AlertsSection detail={detail} fixPrompt={fixPrompt} />
     </div>
   );
 }
@@ -160,7 +173,7 @@ function SectionHeading({ title, count, children }: { title: string; count?: num
   );
 }
 
-function AlertsSection({ detail }: { detail: RepoDetail }) {
+function AlertsSection({ detail, fixPrompt }: { detail: RepoDetail; fixPrompt: string | null }) {
   const { alertsSummary, alerts, overview } = detail;
   const settingsUrl = `${overview.repo.htmlUrl}/settings/security_analysis`;
   return (
@@ -187,7 +200,7 @@ function AlertsSection({ detail }: { detail: RepoDetail }) {
         </div>
       ) : (
         <>
-          <FixGuide detail={detail} settingsUrl={settingsUrl} />
+          <FixGuide detail={detail} settingsUrl={settingsUrl} fixPrompt={fixPrompt} />
           <ul className="space-y-3">
             {alerts.map((a) => (
               <AlertItem key={a.number} alert={a} />
@@ -203,7 +216,15 @@ function AlertsSection({ detail }: { detail: RepoDetail }) {
  * Alerts are fixed by updating the package. Patchboard doesn't edit code: a bot
  * opens the fix PRs and you merge them here.
  */
-function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: string }) {
+function FixGuide({
+  detail,
+  settingsUrl,
+  fixPrompt,
+}: {
+  detail: RepoDetail;
+  settingsUrl: string;
+  fixPrompt: string | null;
+}) {
   const { alerts, updatePrs, overview } = detail;
   const fixable = alerts.filter((a) => a.patchedVersion).length;
   const securityPrs = updatePrs.filter((p) => p.classification.kind === "security");
@@ -213,7 +234,9 @@ function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: st
       <h3 className="font-semibold">How to fix these</h3>
       <p className="mt-1 text-sm text-fg-muted">
         {fixable === alerts.length
-          ? `All ${alerts.length} have a fixed version: updating the package closes the alert.`
+          ? alerts.length === 1
+            ? "It has a fixed version: updating the package closes the alert."
+            : `All ${alerts.length} have a fixed version: updating the package closes the alert.`
           : `${fixable} of ${alerts.length} have a fixed version. The rest can't be fixed by updating yet; their cards say what to do.`}
         {securityPrs.length > 0
           ? ` ${securityPrs.length} security fix ${securityPrs.length === 1 ? "PR is" : "PRs are"} already open above${
@@ -252,6 +275,21 @@ function FixGuide({ detail, settingsUrl }: { detail: RepoDetail; settingsUrl: st
           </span>
         </li>
       </ol>
+      {fixPrompt ? (
+        <div className="mt-4 border-t border-border pt-4">
+          <p className="text-sm">
+            <span className="font-medium">Bots stuck, or want it all done at once?</span>{" "}
+            <span className="text-fg-muted">
+              Copy this prompt into Claude Code (or another coding agent) opened in the project. It updates the packages
+              for every alert above, checks the build, pushes to {overview.repo.defaultBranch}, and tells you what it
+              couldn&apos;t fix.
+            </span>
+          </p>
+          <div className="mt-3">
+            <FixPromptButton prompt={fixPrompt} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -284,7 +322,15 @@ function AlertItem({ alert }: { alert: AlertView }) {
   );
 }
 
-function UpdatesSection({ detail, apps }: { detail: RepoDetail; apps: CoolifyApp[] }) {
+function UpdatesSection({
+  detail,
+  apps,
+  fixPrompt,
+}: {
+  detail: RepoDetail;
+  apps: CoolifyApp[];
+  fixPrompt: string | null;
+}) {
   const { updatePrs, updatePrsError, overview } = detail;
   return (
     <section aria-label="Update pull requests">
@@ -306,6 +352,7 @@ function UpdatesSection({ detail, apps }: { detail: RepoDetail; apps: CoolifyApp
               owner={overview.repo.owner}
               repo={overview.repo.name}
               deployNote={deployNoteFor(apps, pr.baseRef)}
+              fixPrompt={fixPrompt}
             />
           ))}
         </ul>
@@ -319,11 +366,13 @@ function UpdateItem({
   owner,
   repo,
   deployNote,
+  fixPrompt,
 }: {
   pr: UpdatePrView;
   owner: string;
   repo: string;
   deployNote: string | null;
+  fixPrompt: string | null;
 }) {
   const e = pr.explanation;
   return (
@@ -378,6 +427,7 @@ function UpdateItem({
           ageDays={daysSince(pr.createdAt)}
           foreign={pr.foreignCommits}
           updates={pr.classification.updates}
+          fixPrompt={fixPrompt}
           oneClick={pr.bot === "renovate" || Boolean(getGithubUserToken())}
         />
       ) : null}

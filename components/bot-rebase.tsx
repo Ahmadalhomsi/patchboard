@@ -15,6 +15,7 @@ import {
 } from "@/lib/github/merge-rules";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CopyCommand } from "./copy-command";
+import { FixPromptButton } from "./fix-prompt";
 import { AlertTriangleIcon, CheckCircleIcon, ClockIcon, ExternalLinkIcon, RefreshIcon } from "./icons";
 
 type Props = {
@@ -31,6 +32,8 @@ type Props = {
   foreign: PrCommit[];
   /** The exact version changes in this PR, when known. */
   updates: PackageUpdate[];
+  /** Prompt for a coding agent that fixes the repo's open alerts (null when there are none). */
+  fixPrompt: string | null;
   /** Dependabot needs GITHUB_USER_TOKEN; Renovate works through the App. */
   oneClick: boolean;
 };
@@ -39,7 +42,7 @@ type Props = {
  * A guided fix for an update PR that can't merge because it's out of date.
  * One obvious next step at a time: Fix → wait → Start over → fix on GitHub.
  */
-export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, foreign, updates, oneClick }: Props) {
+export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, ask, ageDays, foreign, updates, fixPrompt, oneClick }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +113,7 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
           </p>
         )
       ) : ask && !ask.seen ? (
-        <NotResponding name={name} baseRef={baseRef} updates={updates} />
+        <NotResponding name={name} baseRef={baseRef} updates={updates} fixPrompt={fixPrompt} />
       ) : (
         <p className="flex items-start gap-1.5 text-fg">
           <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
@@ -261,45 +264,60 @@ function EditedExplanation({
 
 /**
  * The bot ignored both "rebase" and "recreate". Asking again won't help, so
- * show the way out that doesn't need it: make the same update yourself.
+ * show the way out that doesn't need it: make the update on the default branch.
  */
-function NotResponding({ name, baseRef, updates }: { name: string; baseRef: string; updates: PackageUpdate[] }) {
-  const pnpm = `pnpm up ${updates.map((u) => `${u.name}@${u.to}`).join(" ")}`;
-  const npm = `npm install ${updates.map((u) => `${u.name}@${u.to}`).join(" ")}`;
+function NotResponding({
+  name,
+  baseRef,
+  updates,
+  fixPrompt,
+}: {
+  name: string;
+  baseRef: string;
+  updates: PackageUpdate[];
+  fixPrompt: string | null;
+}) {
   return (
     <div className="space-y-2 text-fg">
       <p className="flex items-start gap-1.5">
         <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
         <span>
           {name} isn&apos;t responding to requests on this PR, so asking again won&apos;t help. The way out that always
-          works: make the same update on {baseRef} yourself. The alerts it fixes then close by themselves, and {name}{" "}
+          works: make the update on {baseRef} yourself. The alerts it fixes then close by themselves, and {name}{" "}
           usually closes this PR too (if it doesn&apos;t within a day, close it on GitHub).
         </span>
       </p>
-      {updates.length > 0 ? (
-        <div className="space-y-1.5 pl-6">
-          <p className="text-fg-muted">
-            This PR updates{" "}
-            {updates.map((u, i) => (
-              <span key={u.name}>
-                {i > 0 ? (i === updates.length - 1 ? " and " : ", ") : null}
-                <code className="font-mono text-[0.9em]">{u.name}</code> to {u.to}
-              </span>
-            ))}
-            . In the project, on {baseRef}, run:
-          </p>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <CopyCommand command={pnpm} />
-            <span className="text-xs text-fg-subtle">or, with npm:</span>
-            <CopyCommand command={npm} />
-          </div>
-          <p className="text-fg-muted">Check that the app still builds, then commit and push.</p>
-        </div>
-      ) : (
-        <p className="pl-6 text-fg-muted">
-          Open the PR to see which packages it updates, update them to those versions on {baseRef}, and push.
+      <div className="space-y-2 pl-6">
+        {fixPrompt ? (
+          <>
+            <p className="text-fg-muted">
+              Easiest: copy this prompt into Claude Code (or another coding agent) opened in the project. It fixes this
+              PR&apos;s updates and every other open alert, checks the build, and pushes to {baseRef}.
+            </p>
+            <FixPromptButton prompt={fixPrompt} />
+          </>
+        ) : null}
+        <p className="text-fg-muted">
+          By hand, with pnpm: run <code className="font-mono text-[0.9em]">pnpm audit --fix=update</code>, then{" "}
+          <code className="font-mono text-[0.9em]">pnpm audit</code> to see what&apos;s left
+          {updates.length > 0 ? (
+            <>
+              {" "}
+              (this PR wanted{" "}
+              {updates.map((u, i) => (
+                <span key={u.name}>
+                  {i > 0 ? ", " : null}
+                  <code className="font-mono text-[0.9em]">
+                    {u.name}@{u.to}
+                  </code>
+                </span>
+              ))}
+              )
+            </>
+          ) : null}
+          . Build, commit, push.
         </p>
-      )}
+      </div>
     </div>
   );
 }
