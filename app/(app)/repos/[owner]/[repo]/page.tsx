@@ -15,7 +15,7 @@ import { EnableDependabotButton } from "@/components/enable-dependabot-button";
 import { dependabotManager, getDependabotStatuses } from "@/lib/github/dependabot-settings";
 import type { DependabotStatus } from "@/lib/dependabot";
 import { FixPromptButton } from "@/components/fix-prompt";
-import { buildFixPrompt } from "@/lib/fix-prompt";
+import { buildBundlePrompt, buildFixPrompt } from "@/lib/fix-prompt";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
 import { daysSince, relativeTime } from "@/lib/format";
 import { getGithubUserToken, getGithubWebUrl } from "@/lib/config";
@@ -355,6 +355,8 @@ function UpdatesSection({
   canEnableDependabot: boolean;
 }) {
   const { updatePrs, updatePrsError, overview } = detail;
+  // Plain Dependabot PRs (no one else's commits) that could be applied together.
+  const bundle = updatePrs.filter((p) => p.bot === "dependabot" && p.foreignCommits.length === 0);
   return (
     <section aria-label="Update pull requests">
       <SectionHeading title="Update pull requests" count={updatePrsError ? undefined : updatePrs.length} />
@@ -366,21 +368,38 @@ function UpdatesSection({
         <NoUpdatePrs detail={detail} dependabot={dependabot} canEnable={canEnableDependabot} hasPrompt={Boolean(fixPrompt)} />
       ) : (
         <>
-          {updatePrs.filter((p) => p.bot === "dependabot" && p.foreignCommits.length === 0).length >= 2 ? (
-            <p className="mb-3 text-sm text-fg-muted">
-              Merge these one at a time. They usually change the same lockfile, so each merge makes Dependabot rebuild
-              the others, which takes a few minutes before their Merge turns on again. To get them as one PR instead,
-              turn on <em>Grouped security updates</em> in the{" "}
-              <a
-                href={`${overview.repo.htmlUrl}/settings/security_analysis`}
-                className="pb-link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                repository&apos;s security settings
-              </a>
-              .
-            </p>
+          {bundle.length >= 2 ? (
+            <div className="pb-card mb-3 space-y-3 p-4 text-sm">
+              <p>
+                <span className="font-medium">{bundle.length} Dependabot PRs.</span>{" "}
+                <span className="text-fg-muted">
+                  Merging them one by one is slow: they change the same lockfile, so after each merge Dependabot
+                  rebuilds the others, and every merge to {overview.repo.defaultBranch} triggers a new deploy. To do
+                  them all in one commit (one deploy), copy this prompt into Claude Code opened in the project. Dependabot
+                  then closes these PRs by itself.
+                </span>
+              </p>
+              <FixPromptButton
+                prompt={buildBundlePrompt({
+                  fullName: overview.repo.fullName,
+                  defaultBranch: overview.repo.defaultBranch,
+                  prs: bundle.map((p) => ({ number: p.number, title: p.title, updates: p.classification.updates })),
+                })}
+                label={`Copy prompt: all ${bundle.length} in one commit`}
+              />
+              <p className="text-xs text-fg-subtle">
+                Next time: turn on <em>Grouped security updates</em> in the{" "}
+                <a
+                  href={`${overview.repo.htmlUrl}/settings/security_analysis`}
+                  className="pb-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  repository&apos;s security settings
+                </a>{" "}
+                and Dependabot opens one PR per package manager instead, so one Merge, one deploy.
+              </p>
+            </div>
           ) : null}
           <ul className="space-y-3">
             {updatePrs.map((pr) => (

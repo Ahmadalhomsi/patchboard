@@ -117,3 +117,35 @@ export function buildFixPrompt(opts: {
   lines.push("", "At the end, tell me which alerts are fixed, which you skipped, and why.");
   return lines.join("\n");
 }
+
+/**
+ * One commit for several open bot PRs: merging them one by one makes the bot
+ * rebuild the rest after each merge (shared lockfile) and deploys every time.
+ * An agent applies all their updates at once, so there's one change and one
+ * deploy; the bot then closes its PRs by itself.
+ */
+export function buildBundlePrompt(opts: {
+  fullName: string;
+  defaultBranch: string;
+  prs: { number: number; title: string; updates: PackageUpdate[] }[];
+}): string {
+  const list = opts.prs.map((p) =>
+    p.updates.length > 0
+      ? `- #${p.number}: ${p.updates.map((u) => `${u.name} ${u.from} → ${u.to}`).join(", ")}`
+      : `- #${p.number}: ${p.title} (open the PR to see the versions)`,
+  );
+  const numbers = opts.prs.map((p) => `#${p.number}`).join(", ");
+  return [
+    `In ${opts.fullName}, apply the dependency updates from these open Dependabot PRs in one single commit on ${opts.defaultBranch}, instead of merging them one by one:`,
+    ...list,
+    "",
+    "How to do it:",
+    `1. Start from an up-to-date ${opts.defaultBranch}. Use the package manager the project already uses (look at the lockfile) and don't switch it.`,
+    "2. For packages listed in package.json, update them to the versions above (or a newer version in the same major), keeping the existing version-range style. For packages that are only indirect dependencies, update them in the lockfile (pnpm: `pnpm update <name>`; npm: `npm update <name>`), and only if that can't reach the version, add an override pinned to it.",
+    "3. Install once, then run the build, the type check and the tests. Fix whatever the updates broke. Don't change unrelated code.",
+    `4. Make one commit, with a message like "chore(deps): apply Dependabot ${numbers}", and push it to ${opts.defaultBranch}. One push means one deploy.`,
+    `5. Don't merge, edit or close the PRs: Dependabot closes them by itself once ${opts.defaultBranch} has these versions.`,
+    "",
+    "At the end, tell me which updates you applied, any you skipped, and why.",
+  ].join("\n");
+}

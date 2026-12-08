@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFixPrompt, fixTargets } from "@/lib/fix-prompt";
+import { buildBundlePrompt, buildFixPrompt, fixTargets } from "@/lib/fix-prompt";
 import type { SecurityAlert } from "@/lib/github/types";
 
 const alert = (over: Partial<SecurityAlert>): SecurityAlert => ({
@@ -60,5 +60,22 @@ describe("buildFixPrompt", () => {
     expect(p).toContain("   - #2: sharp to 0.35.5");
     expect(p).toContain("   - #3: Bump undici from 6.19.0 to 6.21.1");
     expect(p).toContain("push to master");
+  });
+});
+
+describe("buildBundlePrompt", () => {
+  it("asks for one commit covering every PR", () => {
+    const p = buildBundlePrompt({
+      fullName: "acme/site",
+      defaultBranch: "master",
+      prs: [
+        { number: 1, title: "Bump cross-spawn", updates: [{ name: "cross-spawn", from: "7.0.6", to: "7.1.2" }] },
+        { number: 2, title: "Bump fast-xml-parser and minio", updates: [] },
+      ],
+    });
+    expect(p).toContain("- #1: cross-spawn 7.0.6 → 7.1.2");
+    expect(p).toContain("- #2: Bump fast-xml-parser and minio (open the PR to see the versions)");
+    expect(p).toContain("chore(deps): apply Dependabot #1, #2");
+    expect(p).toContain("One push means one deploy");
   });
 });

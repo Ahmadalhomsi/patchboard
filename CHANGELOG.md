@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- With two or more Dependabot PRs, the repo page offers **Copy prompt: all N in one commit**: a coding agent applies every PR at once, so there is one change and one deploy instead of a merge, a rebuild and a deploy per PR.
+
 - After a merge, the other update PRs say the bot is rebuilding them instead of a vague "still working out", GitHub is asked twice for their state, and a tip explains merging one at a time (or grouping them into one PR).
 
 - A repository with alerts but no update PRs now says why: fix PRs still on their way, security updates paused, or off (with a button to turn them on).
