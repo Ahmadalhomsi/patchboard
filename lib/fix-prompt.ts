@@ -8,6 +8,10 @@ import { SEVERITIES, type SecurityAlert, type Severity } from "./github/types";
  * the build, and reports what it couldn't fix.
  */
 
+/** The commit should read as the user's own: no co-author or AI trailers. */
+const NO_ATTRIBUTION =
+  "Don't add a Co-Authored-By line, a \"Generated with\" line or any other AI attribution to the commit message.";
+
 export type FixTarget = {
   packageName: string;
   ecosystem: string;
@@ -102,7 +106,7 @@ export function buildFixPrompt(opts: {
     "3. Run the audit again. For a remaining package that is a direct dependency, upgrade it to at least the version above, staying on the same major version when the fix exists there. For one that is only an indirect dependency, update its parent package, or as a last resort add an override (pnpm `overrides`, npm `overrides`, yarn `resolutions`) pinned to the fixed version.",
     "4. If a fix needs a new major version, read that package's migration notes and update the code that uses it. If that's a big change, skip it and tell me instead.",
     "5. Install, then run the build, the type check and the tests. Fix whatever the updates broke. Don't change unrelated code.",
-    `6. Commit with a message that lists the packages you updated, and push to ${opts.defaultBranch}.`,
+    `6. Commit with a message that lists the packages you updated, and push to ${opts.defaultBranch}. ${NO_ATTRIBUTION}`,
   );
   if (opts.stuckPrs && opts.stuckPrs.length > 0) {
     lines.push(
@@ -143,7 +147,7 @@ export function buildBundlePrompt(opts: {
     `1. Start from an up-to-date ${opts.defaultBranch}. Use the package manager the project already uses (look at the lockfile) and don't switch it.`,
     "2. For packages listed in package.json, update them to the versions above (or a newer version in the same major), keeping the existing version-range style. For packages that are only indirect dependencies, update them in the lockfile (pnpm: `pnpm update <name>`; npm: `npm update <name>`), and only if that can't reach the version, add an override pinned to it.",
     "3. Install once, then run the build, the type check and the tests. Fix whatever the updates broke. Don't change unrelated code.",
-    `4. Make one commit, with a message like "chore(deps): apply Dependabot ${numbers}", and push it to ${opts.defaultBranch}. One push means one deploy.`,
+    `4. Make one commit, with a message like "chore(deps): apply Dependabot ${numbers}", and push it to ${opts.defaultBranch}. One push means one deploy. ${NO_ATTRIBUTION}`,
     `5. Don't merge, edit or close the PRs: Dependabot closes them by itself once ${opts.defaultBranch} has these versions.`,
     "",
     "At the end, tell me which updates you applied, any you skipped, and why.",

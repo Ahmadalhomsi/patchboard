@@ -60,6 +60,7 @@ describe("buildFixPrompt", () => {
     expect(p).toContain("   - #2: sharp to 0.35.5");
     expect(p).toContain("   - #3: Bump undici from 6.19.0 to 6.21.1");
     expect(p).toContain("push to master");
+    expect(p).toContain("Don't add a Co-Authored-By line");
   });
 });
 
@@ -77,5 +78,6 @@ describe("buildBundlePrompt", () => {
     expect(p).toContain("- #2: Bump fast-xml-parser and minio (open the PR to see the versions)");
     expect(p).toContain("chore(deps): apply Dependabot #1, #2");
     expect(p).toContain("One push means one deploy");
+    expect(p).toContain("Don't add a Co-Authored-By line");
   });
 });
