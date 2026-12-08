@@ -87,7 +87,7 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            <a href={repo.htmlUrl} className="pb-btn pb-btn-secondary" rel="noreferrer">
+            <a href={repo.htmlUrl} className="pb-btn pb-btn-secondary" target="_blank" rel="noopener noreferrer">
               <ExternalLinkIcon size={16} />
               Open on GitHub
             </a>
@@ -145,7 +145,7 @@ function ProtectionCallout({ htmlUrl, branch }: { htmlUrl: string; branch: strin
           <li key={s}>{s}</li>
         ))}
       </ol>
-      <a href={help.url} className="mt-2 inline-flex items-center gap-1 font-semibold underline" rel="noreferrer">
+      <a href={help.url} className="mt-2 inline-flex items-center gap-1 font-semibold underline" target="_blank" rel="noopener noreferrer">
         Open branch settings <ExternalLinkIcon size={12} />
       </a>
     </Callout>
@@ -185,7 +185,7 @@ function AlertsSection({ detail, fixPrompt }: { detail: RepoDetail; fixPrompt: s
           <p className="mt-2 text-sm text-fg-muted">
             Without them, nobody tells you when a dependency has a known vulnerability. Turning them on is free and
             doesn&apos;t change your code.{" "}
-            <a href={settingsUrl} className="pb-link" rel="noreferrer">
+            <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
               Turn on Dependabot alerts
             </a>
           </p>
@@ -249,12 +249,12 @@ function FixGuide({
           <span className="font-medium">Let a bot open the fix PRs.</span>{" "}
           <span className="text-fg-muted">
             Quickest: turn on <em>Dependabot security updates</em> in the{" "}
-            <a href={settingsUrl} className="pb-link" rel="noreferrer">
+            <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
               repository&apos;s security settings
             </a>
             ; GitHub then opens a pull request for each fixable alert. To turn it on for all your repositories at once,
             use{" "}
-            <a href={`${getGithubWebUrl()}/settings/security_analysis`} className="pb-link" rel="noreferrer">
+            <a href={`${getGithubWebUrl()}/settings/security_analysis`} className="pb-link" target="_blank" rel="noopener noreferrer">
               your account&apos;s security settings
             </a>{" "}
             (<em>Enable all</em>). Or use <em>Onboard repo</em> above and install the Renovate app: Renovate opens
@@ -314,7 +314,7 @@ function AlertItem({ alert }: { alert: AlertView }) {
         {alert.manifestPath ? <span className="font-mono">{alert.manifestPath}</span> : null}
         {alert.vulnerableRange ? <span>affected: {alert.vulnerableRange}</span> : null}
         <span>{alert.cveId ?? alert.ghsaId}</span>
-        <a href={alert.htmlUrl} className="pb-link ml-auto inline-flex items-center gap-1" rel="noreferrer">
+        <a href={alert.htmlUrl} className="pb-link ml-auto inline-flex items-center gap-1" target="_blank" rel="noopener noreferrer">
           View on GitHub <ExternalLinkIcon size={12} />
         </a>
       </div>
@@ -390,7 +390,7 @@ function UpdateItem({
       </div>
       <h3 className="mt-3 flex items-start gap-2 font-semibold">
         <PullRequestIcon size={18} className="mt-0.5 shrink-0 text-fg-subtle" />
-        <a href={pr.htmlUrl} className="hover:text-accent hover:underline" rel="noreferrer">
+        <a href={pr.htmlUrl} className="hover:text-accent hover:underline" target="_blank" rel="noopener noreferrer">
           {pr.title} <span className="font-normal text-fg-subtle">#{pr.number}</span>
         </a>
       </h3>

@@ -103,7 +103,7 @@ export default async function BoardPage({ searchParams }: PageProps<"/">) {
         actions={
           <>
             {installUrl ? (
-              <a href={installUrl} className="pb-btn pb-btn-primary" rel="noreferrer">
+              <a href={installUrl} className="pb-btn pb-btn-primary" target="_blank" rel="noopener noreferrer">
                 <PlusIcon size={16} />
                 Install the GitHub App on a repo
               </a>

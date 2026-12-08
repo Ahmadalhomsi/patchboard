@@ -104,7 +104,7 @@ function PreviewBody({
         <Callout tone="ok" icon={<CheckCircleIcon size={18} />}>
           <p>
             Opened{" "}
-            <a href={done.prUrl} className="font-semibold underline" rel="noreferrer">
+            <a href={done.prUrl} className="font-semibold underline" target="_blank" rel="noopener noreferrer">
               pull request #{done.prNumber}
             </a>{" "}
             adding {done.files.join(", ")}. Review and merge it on GitHub.
@@ -131,7 +131,7 @@ function PreviewBody({
     return (
       <Callout tone="info" icon={<PullRequestIcon size={18} />}>
         An onboarding PR is already open:{" "}
-        <a href={existingPr.htmlUrl} className="font-semibold underline" rel="noreferrer">
+        <a href={existingPr.htmlUrl} className="font-semibold underline" target="_blank" rel="noopener noreferrer">
           #{existingPr.number}
         </a>
         . Merge or close it before starting again.
@@ -215,10 +215,10 @@ function NextSteps({ protection, defaultBranch }: { protection: OnboardingPrevie
         ))}
       </ol>
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-        <a href={protection.url} className="inline-flex items-center gap-1 font-semibold underline" rel="noreferrer">
+        <a href={protection.url} className="inline-flex items-center gap-1 font-semibold underline" target="_blank" rel="noopener noreferrer">
           Open branch settings <ExternalLinkIcon size={12} />
         </a>
-        <a href="https://github.com/apps/renovate" className="inline-flex items-center gap-1 underline" rel="noreferrer">
+        <a href="https://github.com/apps/renovate" className="inline-flex items-center gap-1 underline" target="_blank" rel="noopener noreferrer">
           Install the Renovate app <ExternalLinkIcon size={12} />
         </a>
       </p>

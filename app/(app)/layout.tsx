@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </main>
       <footer className="border-t border-border py-5 text-center text-xs text-fg-subtle">
         Patchboard {APP_VERSION} · open source, self-hosted ·{" "}
-        <a className="pb-link" href={PROJECT_URL} rel="noreferrer">
+        <a className="pb-link" href={PROJECT_URL} target="_blank" rel="noopener noreferrer">
           GitHub
         </a>
       </footer>

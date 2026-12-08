@@ -126,7 +126,8 @@ export function LastMergedCell({ lastMerged }: { lastMerged: RepoOverview["lastM
       href={lastMerged.htmlUrl}
       className="whitespace-nowrap text-fg-muted hover:text-fg hover:underline"
       title={lastMerged.title}
-      rel="noreferrer"
+      target="_blank"
+      rel="noopener noreferrer"
     >
       {relativeTime(lastMerged.mergedAt)}
     </a>

@@ -148,7 +148,7 @@ export function DisconnectGithub({ appName, appUrl }: { appName: string; appUrl:
           </p>
           <Callout tone="info">
             The App still exists on GitHub. To remove it completely, delete it from its{" "}
-            <a href={appUrl} className="font-semibold underline" rel="noreferrer">
+            <a href={appUrl} className="font-semibold underline" target="_blank" rel="noopener noreferrer">
               GitHub page
             </a>{" "}
             (Advanced → Delete GitHub App).

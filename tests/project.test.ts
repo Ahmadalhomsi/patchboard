@@ -17,6 +17,21 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("project consistency", () => {
+  it("opens every external link in a new tab, safely", () => {
+    // External links are plain <a> (internal ones use next/link). Each must open a
+    // new tab and must not give the opened page access to Patchboard's window.
+    const files = [...sourceFiles("app"), ...sourceFiles("components")].filter((f) => f.endsWith(".tsx"));
+    const problems: string[] = [];
+    for (const f of files) {
+      for (const m of read(f).matchAll(/<a\s[^>]*>/g)) {
+        const tag = m[0];
+        if (/href="#/.test(tag)) continue; // in-page anchors such as "Skip to content"
+        if (!/target="_blank"/.test(tag) || !/rel="noopener noreferrer"/.test(tag)) problems.push(`${f}: ${tag.slice(0, 80)}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   it("Dockerfile uses the same pnpm version as package.json", () => {
     const pkg = JSON.parse(read("package.json"));
     const pinned = String(pkg.packageManager).replace(/^pnpm@/, "").split("+")[0];

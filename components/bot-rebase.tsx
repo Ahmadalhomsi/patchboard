@@ -156,7 +156,7 @@ export function BotRebase({ owner, repo, number, htmlUrl, baseRef, bot, step, as
             <CopyCommand command={`@dependabot ${command}`} />
           )
         ) : null}
-        <a href={htmlUrl} className="pb-link ml-auto inline-flex items-center gap-1" rel="noreferrer">
+        <a href={htmlUrl} className="pb-link ml-auto inline-flex items-center gap-1" target="_blank" rel="noopener noreferrer">
           Open PR on GitHub <ExternalLinkIcon size={12} />
         </a>
       </div>
@@ -228,7 +228,7 @@ function EditedExplanation({
       <ul className="space-y-1 pl-6">
         {foreign.map((c) => (
           <li key={c.sha} className="flex flex-wrap items-baseline gap-x-2">
-            <a href={c.htmlUrl} className="font-mono text-xs text-fg-subtle hover:underline" rel="noreferrer">
+            <a href={c.htmlUrl} className="font-mono text-xs text-fg-subtle hover:underline" target="_blank" rel="noopener noreferrer">
               {c.sha.slice(0, 7)}
             </a>
             <span className={c.isMerge ? "text-fg-subtle" : "text-fg"}>{c.message}</span>

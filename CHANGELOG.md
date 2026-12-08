@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- Links to GitHub, Coolify and the docs open in a new tab, so Patchboard stays open.
+
 - Repositories page: a **Dependabot** column, and **Turn on Dependabot** for the shown repositories or one at a time (alerts + security updates), so you don't have to enable it for your whole account. Uses `GITHUB_USER_TOKEN` with *Administration: Read and write*, or the App if you granted it that.
 
 - **Copy fix prompt**: a ready-made prompt for Claude Code (or another coding agent) that fixes all of a repository's open alerts and stuck bot PRs, checks the build and pushes. Shown on the security alerts list, and when Dependabot ignores both rebase and recreate.

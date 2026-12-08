@@ -80,7 +80,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
         <h1 className="text-2xl font-bold tracking-tight">Setup</h1>
         <p className="mt-1 max-w-2xl text-fg-muted">
           Everything Patchboard needs, and whether it&apos;s working. Secret values are never shown here.{" "}
-          <a className="pb-link" href={PROJECT_DOCS_URL} rel="noreferrer">
+          <a className="pb-link" href={PROJECT_DOCS_URL} target="_blank" rel="noopener noreferrer">
             Read the setup guide
           </a>
         </p>
@@ -141,11 +141,11 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <a href={app.installUrl} className="pb-btn pb-btn-primary" rel="noreferrer">
+                <a href={app.installUrl} className="pb-btn pb-btn-primary" target="_blank" rel="noopener noreferrer">
                   <PlusIcon size={16} />
                   {installations.length === 0 ? "Install on your repos" : "Install on more repos"}
                 </a>
-                <a href={app.htmlUrl} className="pb-btn pb-btn-secondary" rel="noreferrer">
+                <a href={app.htmlUrl} className="pb-btn pb-btn-secondary" target="_blank" rel="noopener noreferrer">
                   <ExternalLinkIcon size={16} />
                   App page
                 </a>
@@ -197,7 +197,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
                   </StatusText>
                   <p className="mt-1 text-sm text-fg-muted">
                     When you add permissions to a GitHub App, each installation must approve them.{" "}
-                    <a className="pb-link" href={i.htmlUrl} rel="noreferrer">
+                    <a className="pb-link" href={i.htmlUrl} target="_blank" rel="noopener noreferrer">
                       Review and accept
                     </a>
                   </p>

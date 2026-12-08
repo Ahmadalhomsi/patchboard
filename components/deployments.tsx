@@ -29,7 +29,8 @@ export function DeploymentCell({ apps }: { apps: CoolifyApp[] }) {
       <a
         href={app.latest.logsUrl}
         className="hover:underline"
-        rel="noreferrer"
+        target="_blank"
+        rel="noopener noreferrer"
         title={`${app.name} · ${relativeTime(app.latest.createdAt)} · open logs in Coolify`}
       >
         <StatusText state={TONE_STATE[app.latest.tone]}>{app.latest.label}</StatusText>
@@ -87,12 +88,12 @@ export function DeploymentsSection({ state, apps }: { state: CoolifyState; apps:
               )}
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 {app.latest ? (
-                  <a href={app.latest.logsUrl} className="pb-link inline-flex items-center gap-1" rel="noreferrer">
+                  <a href={app.latest.logsUrl} className="pb-link inline-flex items-center gap-1" target="_blank" rel="noopener noreferrer">
                     View logs in Coolify <ExternalLinkIcon size={12} />
                   </a>
                 ) : null}
                 {app.url ? (
-                  <a href={app.url} className="pb-link inline-flex items-center gap-1" rel="noreferrer">
+                  <a href={app.url} className="pb-link inline-flex items-center gap-1" target="_blank" rel="noopener noreferrer">
                     Open app <ExternalLinkIcon size={12} />
                   </a>
                 ) : null}
