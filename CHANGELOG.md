@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- A repository with alerts but no update PRs now says why: fix PRs still on their way, security updates paused, or off (with a button to turn them on).
+
 - Links to GitHub, Coolify and the docs open in a new tab, so Patchboard stays open.
 
 - Repositories page: a **Dependabot** column, and **Turn on Dependabot** for the shown repositories or one at a time (alerts + security updates), so you don't have to enable it for your whole account. Uses `GITHUB_USER_TOKEN` with *Administration: Read and write*, or the App if you granted it that.

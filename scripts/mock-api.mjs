@@ -185,7 +185,8 @@ const state = {
   },
   "design-system": {
     repo: repo("design-system", { private: false }),
-    alerts: [],
+    // Alerts but no fix PRs, and security updates off: the page should say why and offer to turn them on.
+    alerts: [alert(6, "next", "critical", "runtime", "Remote code execution in use cache", "16.4.1", 0)],
     pulls: [],
     branchChecks: "success",
     protected: true,

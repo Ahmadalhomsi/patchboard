@@ -4,13 +4,16 @@ import { notFound } from "next/navigation";
 import { Callout } from "@/components/confirm-dialog";
 import { DeploymentsSection } from "@/components/deployments";
 import { ErrorPanel } from "@/components/empty-state";
-import { ArrowLeftIcon, ExternalLinkIcon, PullRequestIcon, ShieldAlertIcon } from "@/components/icons";
+import { AlertTriangleIcon, ArrowLeftIcon, ClockIcon, ExternalLinkIcon, PullRequestIcon, ShieldAlertIcon } from "@/components/icons";
 import { MergeButton } from "@/components/merge-button";
 import { OnboardPanel } from "@/components/onboard-panel";
 import { RefreshButton } from "@/components/refresh-button";
 import { Badge, HealthBadge, SeverityBadge, StatusText } from "@/components/status";
 import { CiCell, LastMergedCell } from "@/components/repo-cells";
 import { BotRebase } from "@/components/bot-rebase";
+import { EnableDependabotButton } from "@/components/enable-dependabot-button";
+import { dependabotManager, getDependabotStatuses } from "@/lib/github/dependabot-settings";
+import type { DependabotStatus } from "@/lib/dependabot";
 import { FixPromptButton } from "@/components/fix-prompt";
 import { buildFixPrompt } from "@/lib/fix-prompt";
 import { appsForRepo, deployNoteFor, getCoolifyState, type CoolifyApp, type CoolifyState } from "@/lib/coolify";
@@ -36,10 +39,20 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
 
   let detail: RepoDetail;
   let coolify: CoolifyState;
+  let dependabot: DependabotStatus | undefined;
+  let canEnableDependabot = false;
   try {
     const repo = await findRepo(parsed.data.owner, parsed.data.repo);
     if (!repo) notFound();
-    [detail, coolify] = await Promise.all([getRepoDetail(repo), getCoolifyState()]);
+    let manager: Awaited<ReturnType<typeof dependabotManager>>;
+    [detail, coolify, dependabot, manager] = await Promise.all([
+      getRepoDetail(repo),
+      getCoolifyState(),
+      // Only used to explain an empty "Update pull requests" list; never fails the page.
+      getDependabotStatuses([repo]).then((s) => s[0]).catch(() => undefined),
+      dependabotManager().catch(() => null),
+    ]);
+    canEnableDependabot = manager !== null;
   } catch (err) {
     if (err && typeof err === "object" && "digest" in err) throw err; // let notFound() through
     logError("repo detail", err);
@@ -123,7 +136,13 @@ export default async function RepoPage({ params }: PageProps<"/repos/[owner]/[re
 
       {detail.requiredChecks === false && detail.automergeBot ? <ProtectionCallout htmlUrl={repo.htmlUrl} branch={repo.defaultBranch} /> : null}
 
-      <UpdatesSection detail={detail} apps={apps} fixPrompt={fixPrompt} />
+      <UpdatesSection
+        detail={detail}
+        apps={apps}
+        fixPrompt={fixPrompt}
+        dependabot={dependabot}
+        canEnableDependabot={canEnableDependabot}
+      />
       <OnboardPanel owner={repo.owner} repo={repo.name} defaultBranch={repo.defaultBranch} />
       <DeploymentsSection state={coolify} apps={apps} />
       <AlertsSection detail={detail} fixPrompt={fixPrompt} />
@@ -326,10 +345,14 @@ function UpdatesSection({
   detail,
   apps,
   fixPrompt,
+  dependabot,
+  canEnableDependabot,
 }: {
   detail: RepoDetail;
   apps: CoolifyApp[];
   fixPrompt: string | null;
+  dependabot: DependabotStatus | undefined;
+  canEnableDependabot: boolean;
 }) {
   const { updatePrs, updatePrsError, overview } = detail;
   return (
@@ -340,9 +363,7 @@ function UpdatesSection({
           <StatusText state="unknown">{updatePrsError}</StatusText>
         </div>
       ) : updatePrs.length === 0 ? (
-        <div className="pb-card p-5">
-          <StatusText state="ok">No open Renovate or Dependabot PRs.</StatusText>
-        </div>
+        <NoUpdatePrs detail={detail} dependabot={dependabot} canEnable={canEnableDependabot} hasPrompt={Boolean(fixPrompt)} />
       ) : (
         <ul className="space-y-3">
           {updatePrs.map((pr) => (
@@ -435,3 +456,109 @@ function UpdateItem({
   );
 }
 
+
+/**
+ * An empty PR list means different things: nothing to fix, fix PRs still on
+ * their way, or no bot set up to open them. Say which, and what to do.
+ */
+function NoUpdatePrs({
+  detail,
+  dependabot,
+  canEnable,
+  hasPrompt,
+}: {
+  detail: RepoDetail;
+  dependabot: DependabotStatus | undefined;
+  canEnable: boolean;
+  hasPrompt: boolean;
+}) {
+  const { repo } = detail.overview;
+  const alerts = detail.alertsSummary.state === "ok" ? detail.alertsSummary.total : 0;
+  const settingsUrl = `${repo.htmlUrl}/settings/security_analysis`;
+  const promptHint = hasPrompt ? " The fix prompt under the alerts below doesn't need to wait." : "";
+  if (alerts === 0) {
+    return (
+      <div className="pb-card p-5">
+        <StatusText state="ok">No open Renovate or Dependabot PRs.</StatusText>
+      </div>
+    );
+  }
+  const updates = dependabot?.securityUpdates ?? null;
+  return (
+    <div className="pb-card space-y-3 p-5 text-sm">
+      {updates === true && dependabot?.paused ? (
+        <p className="flex items-start gap-1.5">
+          <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
+          <span>
+            No fix PRs: Dependabot security updates are <strong className="font-semibold">paused</strong> for this
+            repository. Turn them back on in the{" "}
+            <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
+              repository&apos;s security settings
+            </a>
+            .{promptHint}
+          </span>
+        </p>
+      ) : updates === true ? (
+        <>
+          <p className="flex items-start gap-1.5">
+            <ClockIcon size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
+            <span>
+              No fix PRs yet. Dependabot security updates are on, and Dependabot opens fix PRs in the background:
+              usually within an hour of being turned on, sometimes longer with many alerts. Press{" "}
+              <strong className="font-semibold">Refresh</strong> later. They&apos;ll appear here with a Merge button
+              (and Fix this PR if one gets stuck).{promptHint}
+            </span>
+          </p>
+          {alerts >= 10 ? (
+            <p className="pl-6 text-fg-muted">
+              With {alerts} alerts, turn on <em>Grouped security updates</em> in the{" "}
+              <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
+                repository&apos;s security settings
+              </a>{" "}
+              to get one PR per package manager instead of one per package.
+            </p>
+          ) : null}
+          <p className="pl-6 text-fg-muted">
+            Dependabot skips alerts it can&apos;t fix with a simple update (for example, ones that need a new major
+            version), so some alerts may never get a PR.
+          </p>
+        </>
+      ) : updates === false ? (
+        <>
+          <p className="flex items-start gap-1.5">
+            <AlertTriangleIcon size={16} className="mt-0.5 shrink-0 text-warn" />
+            <span>
+              No fix PRs will come: Dependabot security updates are <strong className="font-semibold">off</strong>{" "}
+              for this repository, so nothing opens PRs for its {alerts === 1 ? "alert" : `${alerts} alerts`}.{promptHint}
+            </span>
+          </p>
+          <div className="pl-6">
+            {canEnable ? (
+              <EnableDependabotButton fullName={repo.fullName} />
+            ) : (
+              <p className="text-fg-muted">
+                Turn them on in the{" "}
+                <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
+                  repository&apos;s security settings
+                </a>
+                , or from the Repositories page once <code className="font-mono">GITHUB_USER_TOKEN</code> has
+                Administration permission.
+              </p>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="flex items-start gap-1.5">
+          <ClockIcon size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
+          <span>
+            No fix PRs yet. If Dependabot security updates are on (check the{" "}
+            <a href={settingsUrl} className="pb-link" target="_blank" rel="noopener noreferrer">
+              repository&apos;s security settings
+            </a>
+            ), they appear here, usually within an hour. Press Refresh later.{promptHint}
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
