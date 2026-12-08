@@ -378,22 +378,51 @@ export type RepoDetail = {
   automergeBot: boolean | null;
 };
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** How recently a PR must have changed to count as "being rebuilt". */
+const RECENT_UPDATE_MINUTES = 10;
+
+/**
+ * GitHub works out whether a PR can merge in the background and answers
+ * "unknown" until it's done, typically right after another PR was merged.
+ * Asking a second time a moment later usually gets the real answer.
+ */
+async function fetchMergeable(ctx: Ctx, number: number): Promise<{ state: string; updatedAt: string } | null> {
+  const get = () =>
+    ctx.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      pull_number: number,
+    });
+  try {
+    let { data } = await get();
+    if (data.mergeable === null || data.mergeable_state === "unknown") {
+      await sleep(1500);
+      ({ data } = await get());
+    }
+    return { state: data.mergeable_state as string, updatedAt: data.updated_at };
+  } catch {
+    return null;
+  }
+}
+
 async function loadUpdatePrViews(ctx: Ctx, prs: UpdatePr[], alertPackages: ReadonlySet<string>): Promise<UpdatePrView[]> {
   return mapLimit(prs, 4, async (pr) => {
     const classification = classifyUpdatePr(pr, alertPackages);
-    const [checks, mergeableState, foreignCommits] = await Promise.all([
+    const [checks, mergeable, foreignCommits] = await Promise.all([
       fetchChecks(ctx, pr.headSha),
-      ctx.octokit
-        .request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
-          owner: ctx.repo.owner,
-          repo: ctx.repo.name,
-          pull_number: pr.number,
-        })
-        .then((r) => r.data.mergeable_state as string)
-        .catch(() => null),
+      fetchMergeable(ctx, pr.number),
       fetchForeignCommits(ctx, pr).catch(() => [] as PrCommit[]),
     ]);
-    const readiness = mergeReadiness({ draft: pr.draft, checks, mergeableState, foreignCommits: foreignCommits.length });
+    const updatedAt = mergeable?.updatedAt ?? pr.updatedAt;
+    const readiness = mergeReadiness({
+      draft: pr.draft,
+      checks,
+      mergeableState: mergeable?.state ?? null,
+      foreignCommits: foreignCommits.length,
+      recentlyUpdated: Date.now() - new Date(updatedAt).getTime() < RECENT_UPDATE_MINUTES * 60_000,
+    });
     let stuck: UpdatePrView["stuck"] = null;
     if (readiness.stuck) {
       const ask = pr.bot === "dependabot" ? await fetchBotAsk(ctx, pr.number) : null;

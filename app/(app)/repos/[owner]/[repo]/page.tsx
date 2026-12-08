@@ -365,18 +365,36 @@ function UpdatesSection({
       ) : updatePrs.length === 0 ? (
         <NoUpdatePrs detail={detail} dependabot={dependabot} canEnable={canEnableDependabot} hasPrompt={Boolean(fixPrompt)} />
       ) : (
-        <ul className="space-y-3">
-          {updatePrs.map((pr) => (
-            <UpdateItem
-              key={pr.number}
-              pr={pr}
-              owner={overview.repo.owner}
-              repo={overview.repo.name}
-              deployNote={deployNoteFor(apps, pr.baseRef)}
-              fixPrompt={fixPrompt}
-            />
-          ))}
-        </ul>
+        <>
+          {updatePrs.filter((p) => p.bot === "dependabot" && p.foreignCommits.length === 0).length >= 2 ? (
+            <p className="mb-3 text-sm text-fg-muted">
+              Merge these one at a time. They usually change the same lockfile, so each merge makes Dependabot rebuild
+              the others, which takes a few minutes before their Merge turns on again. To get them as one PR instead,
+              turn on <em>Grouped security updates</em> in the{" "}
+              <a
+                href={`${overview.repo.htmlUrl}/settings/security_analysis`}
+                className="pb-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                repository&apos;s security settings
+              </a>
+              .
+            </p>
+          ) : null}
+          <ul className="space-y-3">
+            {updatePrs.map((pr) => (
+              <UpdateItem
+                key={pr.number}
+                pr={pr}
+                owner={overview.repo.owner}
+                repo={overview.repo.name}
+                deployNote={deployNoteFor(apps, pr.baseRef)}
+                fixPrompt={fixPrompt}
+              />
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

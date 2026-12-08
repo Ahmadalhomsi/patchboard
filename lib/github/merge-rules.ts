@@ -22,8 +22,10 @@ export function mergeReadiness(input: {
   mergeableState: string | null | undefined;
   /** Commits on the PR that the bot didn't make. */
   foreignCommits?: number;
+  /** The PR changed in the last few minutes (usually the bot rebuilding it after another merge). */
+  recentlyUpdated?: boolean;
 }): MergeReadiness {
-  const { draft, checks, mergeableState, foreignCommits = 0 } = input;
+  const { draft, checks, mergeableState, foreignCommits = 0, recentlyUpdated = false } = input;
   if (draft) return { canMerge: false, reason: "This PR is a draft." };
   if (foreignCommits > 0) {
     return {
@@ -76,7 +78,9 @@ export function mergeReadiness(input: {
     default:
       return {
         canMerge: false,
-        reason: "GitHub is still working out whether this PR can merge. Refresh in a moment.",
+        reason: recentlyUpdated
+          ? "The bot is rebuilding this PR after the last merge (normal when PRs change the same lockfile). Give it a few minutes, then Refresh."
+          : "GitHub is still working out whether this PR can merge. Refresh in a moment.",
       };
   }
 }

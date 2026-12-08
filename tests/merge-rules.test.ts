@@ -121,3 +121,13 @@ describe("bot PRs that someone else committed to", () => {
     expect(unsavedCommits([c("a", true), c("b", false), c("m", false, true), c("d", null)]).map((x) => x.sha)).toEqual(["b", "d"]);
   });
 });
+
+describe("right after another merge", () => {
+  it("says the bot is rebuilding the PR instead of a vague 'still working out'", () => {
+    const fresh = mergeReadiness({ draft: false, checks: passing, mergeableState: "unknown", recentlyUpdated: true });
+    expect(fresh.canMerge).toBe(false);
+    expect(fresh.reason).toContain("rebuilding this PR after the last merge");
+    const old = mergeReadiness({ draft: false, checks: passing, mergeableState: "unknown" });
+    expect(old.reason).toContain("still working out");
+  });
+});
