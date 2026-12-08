@@ -88,6 +88,7 @@ const renovateTable = (pkg, type, update, from, to) =>
 
 const state = {
   storefront: {
+    securityUpdates: true,
     repo: repo("storefront"),
     alerts: [
       alert(1, "next", "critical", "runtime", "Authorization bypass in middleware", "16.5.1", 1),
@@ -360,6 +361,24 @@ const server = http.createServer(async (req, res) => {
   let q;
 
   if (rest === "") return json(res, 200, s.repo);
+  // Repository admin settings: like a real App without "Administration", only the user's token may use them.
+  if (rest === "/vulnerability-alerts" || rest === "/automated-security-fixes") {
+    const isAdmin = (req.headers.authorization ?? "").includes(process.env.MOCK_USER_TOKEN ?? "mock-user-token");
+    if (!isAdmin) return json(res, 403, { message: "Resource not accessible by integration" });
+    if (req.method === "PUT") {
+      if (rest === "/vulnerability-alerts") s.alertsDisabled = false;
+      else if (s.alertsDisabled) return json(res, 422, { message: "Dependabot alerts must be enabled first." });
+      else s.securityUpdates = true;
+      res.writeHead(204);
+      return res.end();
+    }
+    if (rest === "/vulnerability-alerts") {
+      if (s.alertsDisabled) return json(res, 404, { message: "Not Found" });
+      res.writeHead(204);
+      return res.end();
+    }
+    return s.securityUpdates ? json(res, 200, { enabled: true, paused: false }) : json(res, 404, { message: "Not Found" });
+  }
   if (rest === "/dependabot/alerts") {
     if (s.alertsDisabled) return json(res, 403, { message: "Dependabot alerts are disabled for this repository." });
     return json(res, 200, s.alerts.map((a) => ({ ...a, html_url: `https://github.com/acme/${r[1]}/security/dependabot/${a.number}` })));

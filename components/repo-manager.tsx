@@ -1,11 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { saveRepoPrefsAction } from "@/app/(app)/repositories/actions";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import {
+  enableDependabotAction,
+  getDependabotStatusAction,
+  saveRepoPrefsAction,
+} from "@/app/(app)/repositories/actions";
+import {
+  DEPENDABOT_STATE_LABEL,
+  dependabotState,
+  needsTurningOn,
+  type DependabotStatus,
+} from "@/lib/dependabot";
 import { relativeTime } from "@/lib/format";
 import { PRIORITIES, PRIORITY_LABEL, type Priority } from "@/lib/repo-prefs";
-import { LockIcon, SearchIcon } from "./icons";
+import { ConfirmDialog } from "./confirm-dialog";
+import { AlertTriangleIcon, CheckCircleIcon, LockIcon, SearchIcon } from "./icons";
+
+export type DependabotManager = { kind: "token"; login: string } | { kind: "app" } | null;
 
 export type ManagedRepo = {
   fullName: string;
@@ -32,10 +45,12 @@ export function RepoManager({
   repos,
   trackNewRepos: initialTrackNew,
   databaseAvailable,
+  dependabotManager,
 }: {
   repos: ManagedRepo[];
   trackNewRepos: boolean;
   databaseAvailable: boolean;
+  dependabotManager: DependabotManager;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState(() => toPrefs(repos));
@@ -48,6 +63,45 @@ export function RepoManager({
   const [pending, startTransition] = useTransition();
   const [now] = useState(() => Date.now());
 
+  // Dependabot status loads after the page, so a long repository list stays fast.
+  const [dependabot, setDependabot] = useState<Record<string, DependabotStatus> | null>(null);
+  const [dependabotError, setDependabotError] = useState<string | null>(null);
+  const [enableTargets, setEnableTargets] = useState<string[] | null>(null);
+  const [enabling, startEnabling] = useTransition();
+  const [enableMessage, setEnableMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const loadDependabot = async (names: string[]) => {
+    const res = await getDependabotStatusAction({ repos: names });
+    if (!res.ok) {
+      setDependabotError(res.error);
+      return;
+    }
+    setDependabot((prev) => ({ ...(prev ?? {}), ...Object.fromEntries(res.data.map((d) => [d.fullName, d])) }));
+  };
+
+  useEffect(() => {
+    if (repos.length === 0) return;
+    let cancelled = false;
+    getDependabotStatusAction({ repos: repos.slice(0, 500).map((r) => r.fullName) }).then((res) => {
+      if (cancelled) return;
+      if (res.ok) setDependabot(Object.fromEntries(res.data.map((d) => [d.fullName, d])));
+      else setDependabotError(res.error);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [repos]);
+
+  const enable = (names: string[]) =>
+    startEnabling(async () => {
+      setEnableMessage(null);
+      const res = await enableDependabotAction({ repos: names });
+      // Reload the statuses first, so the message and the table agree.
+      await loadDependabot(names);
+      setEnableTargets(null);
+      setEnableMessage(res.ok ? { ok: true, text: res.data.message } : { ok: false, text: res.error });
+    });
+
   const showOwner = useMemo(() => new Set(repos.map((r) => r.owner.toLowerCase())).size > 1, [repos]);
   const trackedCount = repos.filter((r) => prefs[r.fullName].tracked).length;
 
@@ -58,6 +112,9 @@ export function RepoManager({
     return !query || r.fullName.toLowerCase().includes(query.toLowerCase());
   });
   const inactiveTracked = repos.filter((r) => prefs[r.fullName].tracked && isInactive(r, now));
+  const visibleWithoutDependabot = dependabot
+    ? visible.filter((r) => needsTurningOn(dependabot[r.fullName])).map((r) => r.fullName)
+    : [];
 
   const changes =
     repos.filter((r) => {
@@ -177,10 +234,53 @@ export function RepoManager({
         >
           Ignore inactive ({inactiveTracked.length})
         </button>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+        <button
+          type="button"
+          className="pb-btn pb-btn-secondary pb-btn-sm"
+          onClick={() => setEnableTargets(visibleWithoutDependabot)}
+          disabled={!dependabotManager || visibleWithoutDependabot.length === 0 || enabling}
+          title={
+            dependabotManager
+              ? "Turn on Dependabot alerts and security updates for the shown repositories that don't have them"
+              : "Needs admin rights: see the note below"
+          }
+        >
+          {enabling
+            ? "Turning on…"
+            : dependabot
+              ? `Turn on Dependabot (${visibleWithoutDependabot.length})`
+              : "Turn on Dependabot"}
+        </button>
       </div>
 
+      {enableMessage ? (
+        <p
+          role="status"
+          className={`flex items-start gap-1.5 text-[0.8125rem] ${enableMessage.ok ? "text-fg" : "text-risk"}`}
+        >
+          {enableMessage.ok ? (
+            <CheckCircleIcon size={14} className="mt-0.5 shrink-0 text-ok" />
+          ) : (
+            <AlertTriangleIcon size={14} className="mt-0.5 shrink-0" />
+          )}
+          {enableMessage.text}
+        </p>
+      ) : null}
+      {!dependabotManager && visibleWithoutDependabot.length > 0 ? (
+        <p className="text-[0.8125rem] text-fg-muted">
+          To turn on Dependabot from here, Patchboard needs admin rights on those repositories. On GitHub, edit the
+          fine-grained token you use as <code className="font-mono">GITHUB_USER_TOKEN</code> and add{" "}
+          <strong className="font-medium text-fg">Administration: Read and write</strong> (or create one with Pull
+          requests and Administration). Setup shows when it works.
+        </p>
+      ) : null}
+      {dependabotError ? (
+        <p className="text-[0.8125rem] text-fg-muted">Couldn&apos;t load Dependabot status: {dependabotError}</p>
+      ) : null}
+
       <div className="overflow-x-auto rounded-card border border-border bg-surface">
-        <table className="pb-table w-full min-w-[40rem]">
+        <table className="pb-table w-full min-w-[48rem]">
           <caption className="sr-only">Repositories the GitHub App can see</caption>
           <thead className="border-b border-border">
             <tr>
@@ -189,13 +289,14 @@ export function RepoManager({
               </th>
               <th scope="col" className="px-3 py-2.5">Repository</th>
               <th scope="col" className="w-36 px-3 py-2.5">Last push</th>
+              <th scope="col" className="w-48 px-3 py-2.5">Dependabot</th>
               <th scope="col" className="w-36 py-2.5 pl-3 pr-4">Priority</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-fg-muted">
+                <td colSpan={5} className="px-4 py-10 text-center text-fg-muted">
                   No repositories match.
                 </td>
               </tr>
@@ -239,6 +340,14 @@ export function RepoManager({
                         {r.pushedAt ? relativeTime(r.pushedAt) : "never"}
                       </span>
                     </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <DependabotCell
+                        status={dependabot?.[r.fullName]}
+                        loading={dependabot === null && !dependabotError}
+                        canEnable={Boolean(dependabotManager) && !enabling}
+                        onEnable={() => setEnableTargets([r.fullName])}
+                      />
+                    </td>
                     <td className="py-2 pl-3 pr-4">
                       <label htmlFor={`${id}-priority`} className="sr-only">
                         Priority of {r.fullName}
@@ -264,6 +373,42 @@ export function RepoManager({
           </tbody>
         </table>
       </div>
+
+      <ConfirmDialog
+        open={enableTargets !== null}
+        title={`Turn on Dependabot for ${enableTargets?.length ?? 0} ${enableTargets?.length === 1 ? "repository" : "repositories"}?`}
+        confirmLabel="Turn on"
+        busy={enabling}
+        onConfirm={() => enableTargets && enable(enableTargets)}
+        onClose={() => setEnableTargets(null)}
+      >
+        <div className="space-y-3 text-sm text-fg-muted">
+          <p>For each repository, GitHub turns on:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              <span className="text-fg">Dependabot alerts</span> (and the dependency graph): you see known
+              vulnerabilities in its dependencies.
+            </li>
+            <li>
+              <span className="text-fg">Dependabot security updates</span>: Dependabot opens a pull request to fix each
+              alert it can. Nothing is merged without you.
+            </li>
+          </ul>
+          <p>
+            Your code isn&apos;t changed, and only these repositories are affected, not your whole account.{" "}
+            {dependabotManager?.kind === "token"
+              ? `GitHub records the change as @${dependabotManager.login}.`
+              : "The change is made with Patchboard's GitHub App."}{" "}
+            You can turn it off again in each repository&apos;s settings.
+          </p>
+          {enableTargets && enableTargets.length > 1 ? (
+            <p className="text-xs text-fg-subtle">
+              {enableTargets.slice(0, 8).join(", ")}
+              {enableTargets.length > 8 ? ` and ${enableTargets.length - 8} more` : ""}
+            </p>
+          ) : null}
+        </div>
+      </ConfirmDialog>
 
       <fieldset className="rounded-card border border-border bg-surface px-4 py-3">
         <legend className="px-1 text-[0.8125rem] font-medium">New repositories</legend>
@@ -324,4 +469,45 @@ export function RepoManager({
 
 function toPrefs(repos: ManagedRepo[]): Record<string, Pref> {
   return Object.fromEntries(repos.map((r) => [r.fullName, { tracked: r.tracked, priority: r.priority }]));
+}
+
+function DependabotCell({
+  status,
+  loading,
+  canEnable,
+  onEnable,
+}: {
+  status: DependabotStatus | undefined;
+  loading: boolean;
+  canEnable: boolean;
+  onEnable: () => void;
+}) {
+  if (loading) return <span className="text-fg-subtle">Checking…</span>;
+  const state = dependabotState(status);
+  const tone =
+    state === "on" ? "text-ok" : state === "partial" ? "text-warn" : state === "off" ? "text-fg-muted" : "text-fg-subtle";
+  const title =
+    state === "on"
+      ? "Alerts and security updates are on"
+      : state === "partial"
+        ? status?.paused
+          ? "Security updates are paused"
+          : "Alerts are on, but Dependabot won't open fix PRs"
+        : state === "off"
+          ? "No Dependabot alerts or fix PRs"
+          : status?.alerts === true
+            ? "Alerts are on. Whether security updates are on can only be read with admin rights."
+            : "Patchboard can't read this setting without admin rights";
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className={tone} title={title}>
+        {state === "unknown" && status?.alerts === true ? "Alerts on" : DEPENDABOT_STATE_LABEL[state]}
+      </span>
+      {state !== "on" && canEnable ? (
+        <button type="button" className="text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline" onClick={onEnable}>
+          Turn on
+        </button>
+      ) : null}
+    </span>
+  );
 }

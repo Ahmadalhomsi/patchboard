@@ -4,6 +4,7 @@ import { EmptyState, ErrorPanel } from "@/components/empty-state";
 import { RepoManager, type ManagedRepo } from "@/components/repo-manager";
 import { getGithubConfig } from "@/lib/config";
 import { listRepos, GithubNotConfiguredError } from "@/lib/github/app";
+import { dependabotManager } from "@/lib/github/dependabot-settings";
 import { toFriendlyError } from "@/lib/github/errors";
 import { logError } from "@/lib/log";
 import { resolvePref } from "@/lib/repo-prefs";
@@ -33,8 +34,14 @@ export default async function RepositoriesPage() {
   let repos: ManagedRepo[];
   let trackNewRepos: boolean;
   let databaseAvailable: boolean;
+  let manager: Awaited<ReturnType<typeof dependabotManager>> = null;
   try {
-    const [all, prefs] = await Promise.all([listRepos(), getBoardPrefs()]);
+    const [all, prefs, who] = await Promise.all([
+      listRepos(),
+      getBoardPrefs(),
+      dependabotManager().catch(() => null),
+    ]);
+    manager = who;
     trackNewRepos = prefs.trackNewRepos;
     databaseAvailable = prefs.available;
     repos = all.map((r) => {
@@ -58,15 +65,21 @@ export default async function RepositoriesPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-5">
+    <div className="max-w-5xl space-y-5">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Repositories</h1>
         <p className="mt-1 max-w-2xl text-fg-muted">
-          Choose which repositories appear on the board and which come first. Ignored repositories aren&apos;t
-          checked at all, so the board also loads faster. Archived repositories are always left out.
+          Choose which repositories appear on the board and which come first, and turn on Dependabot only where you
+          want it. Ignored repositories aren&apos;t checked at all, so the board also loads faster. Archived
+          repositories are always left out.
         </p>
       </div>
-      <RepoManager repos={repos} trackNewRepos={trackNewRepos} databaseAvailable={databaseAvailable} />
+      <RepoManager
+        repos={repos}
+        trackNewRepos={trackNewRepos}
+        databaseAvailable={databaseAvailable}
+        dependabotManager={manager}
+      />
     </div>
   );
 }

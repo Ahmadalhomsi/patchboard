@@ -57,7 +57,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
         ? {
             ...c,
             state: "ok",
-            hint: `Works. The “Fix this PR” buttons ask Dependabot as @${userToken.login}. Make sure the token has “Pull requests: Read and write” on your repositories.`,
+            hint: `Works: Patchboard acts as @${userToken.login}. “Pull requests: Read and write” powers the Fix this PR buttons; “Administration: Read and write” lets the Repositories page turn on Dependabot.`,
           }
         : { ...c, state: "invalid", hint: userToken.message },
   );

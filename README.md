@@ -234,7 +234,7 @@ Everything is configured with environment variables. [`.env.example`](.env.examp
 | `GITHUB_APP_PRIVATE_KEY` | no | | Only for manual setup. App private key: PEM (with `\n`) or base64 of the `.pem` file. |
 | `GITHUB_ALLOWED_OWNERS` | no | all | Only show installations owned by these GitHub accounts/orgs. |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub Enterprise Server API URL, e.g. `https://github.example.com/api/v3`. |
-| `GITHUB_USER_TOKEN` | no | | Fine-grained token from your GitHub account (*Pull requests: Read and write*). Enables one-click *Ask Dependabot to rebase* / *Recreate*: Dependabot ignores commands from Apps, so Patchboard posts them as you. |
+| `GITHUB_USER_TOKEN` | no | | Fine-grained token from your GitHub account. *Pull requests: Read and write* enables the *Fix this PR* / *Start over* buttons (Dependabot ignores commands from Apps, so Patchboard posts them as you). Add *Administration: Read and write* to turn on Dependabot per repository from the Repositories page. |
 | `COOLIFY_API_URL` | no | | Coolify base URL. Enables the deployments integration with the token below. |
 | `COOLIFY_API_TOKEN` | no | | Coolify API token (read access is enough). |
 | `CACHE_TTL_SECONDS` | no | `300` | How long GitHub data is cached. |
@@ -320,6 +320,14 @@ set `GITHUB_USER_TOKEN` where Patchboard runs (in Coolify, not only in a local `
 Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**, choose your repositories
 (or all), set **Pull requests** to **Read and write**, and paste it in. The Setup page tests it and shows which
 account it posts as. Without it, Patchboard shows the comment to copy and post on the PR yourself.
+
+**Can I turn on Dependabot only for some repositories?**
+Yes, on the **Repositories** page. The *Dependabot* column shows whether each repository has alerts and security
+updates on. **Turn on Dependabot (N)** turns both on for the repositories currently shown (use the search and the
+All/Tracked/Ignored filter to choose), and each row has its own *Turn on*. Nothing is turned on for your whole
+account. GitHub only lets repository admins change this, and Patchboard's App doesn't ask for that power by default,
+so add *Administration: Read and write* to `GITHUB_USER_TOKEN` (limit the token to the repositories you want). If
+you'd rather, you can grant the App *Administration* yourself; Patchboard uses it when it's there.
 
 **What does the "Checks" column mean?**
 The result of GitHub Actions (or other CI) on the latest commit of each repository's default branch: do the

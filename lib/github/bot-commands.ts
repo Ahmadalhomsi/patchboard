@@ -42,7 +42,7 @@ export async function askBot(
       );
     }
     const apiUrl = getGithubApiUrl();
-    const user = new Octokit({ auth: token, userAgent: "patchboard", ...(apiUrl ? { baseUrl: apiUrl } : {}) });
+    const user = userOctokit(token, apiUrl);
     try {
       await user.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
         owner: repo.owner,
@@ -85,6 +85,11 @@ export async function askBot(
   return { message, bot, title: pr.title };
 }
 
+/** An Octokit that acts as the GITHUB_USER_TOKEN owner. */
+export function userOctokit(token: string, apiUrl: string | undefined = getGithubApiUrl()) {
+  return new Octokit({ auth: token, userAgent: "patchboard", ...(apiUrl ? { baseUrl: apiUrl } : {}) });
+}
+
 export type UserTokenStatus =
   | { state: "none" }
   | { state: "ok"; login: string }
@@ -96,7 +101,7 @@ export async function checkUserToken(): Promise<UserTokenStatus> {
   if (!token) return { state: "none" };
   return cached(`gh:user-token`, 300, async (): Promise<UserTokenStatus> => {
     const apiUrl = getGithubApiUrl();
-    const user = new Octokit({ auth: token, userAgent: "patchboard", ...(apiUrl ? { baseUrl: apiUrl } : {}) });
+    const user = userOctokit(token, apiUrl);
     try {
       const { data } = await user.request("GET /user");
       return { state: "ok", login: data.login };

@@ -259,11 +259,11 @@ export async function getConfigChecks(): Promise<ConfigCheck[]> {
     },
     {
       name: "GITHUB_USER_TOKEN",
-      label: "Dependabot buttons (optional)",
+      label: "Dependabot actions (optional)",
       state: has("GITHUB_USER_TOKEN") ? "ok" : "optional",
       hint: has("GITHUB_USER_TOKEN")
         ? "Rebase and Recreate buttons post Dependabot commands as the token's owner."
-        : "Optional. A fine-grained token (Pull requests: read and write) turns on one-click Rebase and Recreate for Dependabot PRs.",
+        : "Optional. A fine-grained token from your GitHub account. With “Pull requests: Read and write” it powers the Fix this PR buttons; add “Administration: Read and write” to turn on Dependabot per repository from the Repositories page.",
     },
     {
       name: "COOLIFY_API_URL / COOLIFY_API_TOKEN",

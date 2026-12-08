@@ -19,6 +19,7 @@ const ACTION_LABELS: Record<string, string> = {
   "github.connect": "Connect GitHub",
   "github.disconnect": "Disconnect GitHub",
   "repos.preferences": "Change tracked repositories",
+  "repos.dependabot": "Turn on Dependabot",
 };
 
 const RESULT_STATE = {
