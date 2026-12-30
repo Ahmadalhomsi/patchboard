@@ -6,6 +6,8 @@ All notable changes to Patchboard are documented here. The format follows
 
 ## [Unreleased]
 
+- Security updates for dependencies: pnpm 12.30.1, and fixed versions of `effect`, `mysql2` (both used by the Prisma CLI) and `minimatch`. The Docker migration step now uses the same overrides.
+
 - The copied fix prompts tell the agent not to add Co-Authored-By or other AI attribution to the commit.
 
 - **Group fix PRs** in bulk on the Repositories page (and from a repo page): Dependabot opens one fix PR per package manager instead of one per package, so one merge and one deploy. GitHub has no API for its grouping switch, so Patchboard adds `.github/dependabot.yml` with a security-updates group (one commit per repo; version updates stay off; repos with their own file are left alone). **Turn on Dependabot** now groups by default too.

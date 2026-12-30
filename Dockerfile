@@ -9,7 +9,7 @@ ARG NODE_VERSION=26
 # Must match "packageManager" in package.json. A unit test checks this, and
 # Renovate updates both in the same PR.
 # renovate: datasource=npm depName=pnpm
-ARG PNPM_VERSION=12.4.1
+ARG PNPM_VERSION=12.30.1
 
 # ---------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-alpine AS base
@@ -37,12 +37,14 @@ RUN pnpm run build
 # ---------------------------------------------------------------------------
 # Prisma CLI for `prisma migrate deploy`, isolated from the app's runtime
 # dependencies. Version is read from package.json so it always matches.
+# pnpm-workspace.yaml brings the security overrides and allowed build scripts.
 FROM base AS migrator
 WORKDIR /migrator
 COPY package.json /tmp/app-package.json
+COPY pnpm-workspace.yaml ./
 RUN PRISMA_VERSION="$(node -p "require('/tmp/app-package.json').devDependencies.prisma")" \
  && printf '{"name":"patchboard-migrator","private":true,"dependencies":{"prisma":"%s"}}\n' "$PRISMA_VERSION" > package.json \
- && printf 'allowBuilds:\n  "@prisma/engines": true\n  prisma: true\nnodeLinker: hoisted\n' > pnpm-workspace.yaml \
+ && printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml \
  && pnpm install --no-frozen-lockfile --prod \
  && rm -rf /root/.cache /root/.local/share/pnpm
 COPY prisma ./prisma
